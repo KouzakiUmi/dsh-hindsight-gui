@@ -176,11 +176,11 @@ The **向量模型** card in the 模型 category configures Hindsight's own vect
 
 ### 生效时机 / When a save takes effect
 
-记忆类设置（`disabled`、`bankId`、`surveyModel` 等）保存不代表运行已应用。官方 0.8.1 DSH 适配器缓存工作区 RuntimeCore；同一工作区新会话也不保证重新读取。已有工作区可能需重启 DSH 重新初始化，关闭后须核验是否停止召回/写回/工具注册。本页不私改官方缓存，也不承诺下一轮生效；API restart 不能重置 DSH 记忆适配器。基础表单编辑全局字段，DSH 专属覆盖须在记忆与隐私卡片查看。
+记忆类设置（`disabled`、`bankId`、`surveyModel` 等）保存不代表运行已应用。官方 DSH 适配器在已核对的 `0.8.1` 和 [`0.9.1`](https://www.npmjs.com/package/@vectorize-io/hindsight-coding-agents/v/0.9.1) 中均缓存工作区 RuntimeCore；同一工作区新会话也不保证重新读取。已有工作区可能需重启 DSH 重新初始化，关闭后须核验是否停止召回/写回/工具注册。本页不私改官方缓存，也不承诺下一轮生效；API restart 不能重置 DSH 记忆适配器。基础表单编辑全局字段，DSH 专属覆盖须在记忆与隐私卡片查看。
 
 服务端设置（`serverModels`、`serverEmbeddings`、`auditLogEnabled`、`providerOverrides`、`serverEnv`、`serverCommand`、`serverPython`）塑造的是**服务进程的环境**，在下次启动/重启时应用——页面会显示「pendingRestart」提示并提供重启按钮。向量预览同理由此产生：它显示的是已保存设置在下次启动时会解析成什么，不是草稿，也不是当前进程的真实配置。
 
-Saved memory-side configuration is not evidence of live application. The official 0.8.1 DSH adapter caches RuntimeCore by workspace; an existing workspace may require DSH reinitialization, and neither another session nor an API restart guarantees it. Server-side settings shape the server process environment and apply on the next start/restart; the page tracks that with a pending-restart banner and offers the button. The embedding preview comes from the same mechanism: it shows what the saved settings resolve to for the next launch — not the draft, and not the live process configuration.
+Saved memory-side configuration is not evidence of live application. The official DSH adapter caches RuntimeCore by workspace in both verified versions, `0.8.1` and `0.9.1`; an existing workspace may require DSH reinitialization, and neither another session nor an API restart guarantees it. Server-side settings shape the server process environment and apply on the next start/restart; the page tracks that with a pending-restart banner and offers the button. The embedding preview comes from the same mechanism: it shows what the saved settings resolve to for the next launch — not the draft, and not the live process configuration.
 
 ---
 
@@ -271,24 +271,26 @@ This plugin **does not deploy a Hindsight server** — see "You need to deploy H
 
 ## 开发 / Development
 
-- **宿主要求 / Host requirements**：Node.js ≥ 24.9.0；DSH Core 从 `0.2.2-rc.3` 起，范围限于 `0.2.2`。版本检查使用 [package.json](../package.json) 中的 `engines.dsh`；静态兼容性核对基准为 DSH Core `0.2.2-rc.3`。
+- **宿主要求 / Host requirements**：保留 `0.2.2-rc.3` 起的 `0.2.2` 线（含 npm `latest`：`0.2.2-rc.5`）；`0.2.3` 线从 `0.2.3-alpha.4` 起。未把未经核对的早期 `0.2.3` alpha 或 `0.2.4` 纳入 [engines.dsh](../package.json)。插件保留旧线的 Node.js ≥ 24.9.0 门槛；新版宿主自身要求 `^24.22.3 || >=26.13.1`。版本匹配不需要豁免。
 - **运行依赖 / Runtime dependencies**：Web 客户端由 DSH 提供 React、Slot Renderer、Layout 和 Sidebar；Host 通过 `webServer` 挂载路由，模型目录和凭据服务是可选能力。`esbuild` 只用于开发和构建。Hindsight API 是独立服务；`@vectorize-io/hindsight-coding-agents` 提供记忆工具，不随 GUI 安装。
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile --ignore-scripts
 pnpm build:client              # esbuild → lib/client.cjs → lib/client.js
 node scripts/check-manifest.mjs  # 校验 manifest、命名一致性与语法
 node scripts/test-host.mjs       # 离线 host 回归测试
 node scripts/test-client.mjs     # 离线 client 回归测试
+# 可选：在目标 0.2.3 宿主环境中，不改 profile，验证真实加载器与共享 React
+node scripts/test-dsh-runtime.mjs  # 需要 DSH_INSTALL_DIR 指向宿主 CLI 包
 ```
 
-浏览器半侧打包为 CJS 模块并包进 `window.__ModuleLoader__.load({ id: … })`，`react` 保持 external（由宿主提供）。
+浏览器半侧打包为 `window.__ModuleLoader__.load({ id, factory })`；`react` 与 `react/jsx-runtime` 由宿主的共享模块表提供，不随插件安装另一份 React。`main` 的 key 与 `sidebar.panellist` 的 id 保持一致；两个面板的样式随各自视图卸载。仓库里的历史截图和 React 18 隔离预览不能代替新版 DSH / React 19 的真机验收。
 
-`lib/client.js` 是**构建产物**，不要直接编辑——改 `src/client/index.tsx`。改完务必重新构建，否则页面会静默保持旧行为；`check-manifest.mjs` 会检测出产物比源码旧的情况。
+`lib/client.js` 是**构建产物**，不要直接编辑——改 `src/client/`。`check-manifest.mjs` 会在内存中重新构建，逐字节核对两份客户端产物，不依赖检出时间；改动词表或管理面板后漏构建也会报错。
 
 客户端页面在单个组件里用 ARIA tabs 切分五个分类：每个分类的草稿各自存在组件 state 中，与「最近一次从 host 读到的基线」比较得出未保存提示（标签上的 `·`、页头与底部保存条的提示），一次保存提交所有分类。向量设置在 host 半侧分两步：`normalizeServerEmbeddings` 校验（后端白名单、字段白名单、端点、凭据引用名、正整数维度、`clearApiKey` 与 `apiKey` 互斥），`applyServerEmbeddings` 在 `serverEnv` 透传之后只叠加活跃后端的非空字段，并回报预览与警告；预览报错时启动/重启按钮保持禁用。改这两处同样要重新 `build:client` 才能在页面上看到。
 
-`lib/client.js` is a **build artifact** — edit `src/client/index.tsx` instead. Rebuild after every change, or the page silently keeps the old behaviour; `check-manifest.mjs` detects a bundle older than its source.
+`lib/client.js` is a **build artifact** — edit `src/client/` instead. `check-manifest.mjs` checks both committed client artifacts against an in-memory build, including changes in the locale catalogue and management panel; file timestamps are not used.
 
 The page splits into five categories with ARIA tabs inside one component: each category keeps its draft in component state and compares it against the baseline last read from the host to derive the unsaved marker (the `·`, the header hint and the save bar), and one save submits every category. Embedding settings are handled host-side in two steps — `normalizeServerEmbeddings` validates (backend whitelist, field whitelist, endpoint, credential-reference name, positive-integer dimensions, `clearApiKey` and `apiKey` mutually exclusive), and `applyServerEmbeddings` overlays only the active backend's non-empty fields after the `serverEnv` passthrough, returning the preview and its warnings; an error preview keeps start/restart disabled. Both need `build:client` before the page shows them.
 

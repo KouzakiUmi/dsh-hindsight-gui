@@ -1,6 +1,6 @@
 # Normalize text files in the repository to LF so the committed bundle is
-# byte-identical to a fresh build on any platform. CI rebuilds lib/client.js
-# and diffs it against the committed copy; CRLF churn would fail that check
+# byte-identical to a fresh build on any platform. CI compares both client
+# artifacts to an in-memory build; CRLF churn would fail that check
 # for reasons unrelated to the code.
 * text=auto eol=lf
 

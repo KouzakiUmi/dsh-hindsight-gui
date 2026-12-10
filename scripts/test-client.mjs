@@ -39,6 +39,7 @@ function depsEqual(a, b) {
 function createHarness() {
   const instances = new Set()
   const dirtyQueue = new Set()
+  const dialog = { open: false, showModal() { assert.equal(this.open, false); this.open = true }, close() { this.open = false } }
   let current = null
   let flushing = false
 
@@ -106,6 +107,7 @@ function createHarness() {
     }
     const host = { kind: 'host', tag: node.type, props: node.props || {}, children: normalize(node.props ? node.props.children : undefined, parent, keyPath + '.h', prevChildMap) }
     if (typeof host.props.ref === 'function') host.props.ref({ focus() { fakeDocument.activeId = host.props.id } })
+    if (host.tag === 'dialog' && host.props.ref) host.props.ref.current = dialog
     return [host]
   }
 
@@ -236,7 +238,7 @@ function textOfNode(node) {
     if (!n) return
     if (Array.isArray(n)) return n.forEach(rec)
     if (n.kind === 'text') acc.push(n.text)
-    else if (n.kind === 'host' && !n.props.hidden) rec(n.tag === 'details' && !n.props.open
+    else if (n.kind === 'host' && n.tag !== 'style' && !n.props.hidden) rec(n.tag === 'details' && !n.props.open
       ? n.children.filter((child) => child.kind === 'host' && child.tag === 'summary')
       : n.children)
     else if (n.kind === 'component') rec(n.instance.childList)
@@ -331,7 +333,7 @@ function loadModule(harness, fetchMock, clock = {}) {
   const sandbox = {
     console, fetch: fetchMock, document: fakeDocument, AbortController, TextEncoder, TextDecoder, Blob, File, crypto: globalThis.crypto,
     setTimeout, clearTimeout, setInterval, clearInterval, ...clock,
-    Date, URL, Promise, JSON, Math, Object, Array, Set, Map, Symbol, String, Number, Boolean,
+    Date, URL, URLSearchParams, Promise, JSON, Math, Object, Array, Set, Map, Symbol, String, Number, Boolean,
     Error, TypeError, RangeError, RegExp, Reflect, Proxy,
     encodeURIComponent, decodeURIComponent, parseInt, parseFloat, isNaN, NaN,
   }
@@ -382,11 +384,18 @@ function baseStatus(over = {}) {
   return Object.assign(status, over)
 }
 
-async function mountPage(fetchMock, { status, models, tab = '记忆与连接', clock } = {}) {
+async function mountPage(fetchMock, { status, models, tab = '记忆与连接', clock, hostLocale } = {}) {
   const harness = createHarness()
   const mod = loadModule(harness, fetchMock, clock)
   let Page = null
+  let attachLocale
+  let detachLocale
   const ctx = {
+    inject(deps, apply) {
+      assert.deepEqual(Array.from(deps), ['locale'], 'follow the optional Client locale service')
+      attachLocale = (locale) => apply({ locale, effect: (run) => { detachLocale = run() } })
+      if (hostLocale) attachLocale(hostLocale)
+    },
     slots: {
       inject(_slot, fn) { fn() },
       register(reg, component) { if (reg && reg.name === 'main') Page = component; return () => {} },
@@ -399,7 +408,7 @@ async function mountPage(fetchMock, { status, models, tab = '记忆与连接', c
   if (models) await fetchMock.respond('/models', { payload: models })
   await harness.settle()
   switchTab(harness, root, tab)
-  return { harness, root, mod }
+  return { harness, root, mod, attachLocale, detachLocale: () => detachLocale?.() }
 }
 
 const MODELS_OK = { providers: [{ id: 'deepseek', name: 'DeepSeek', models: [{ id: 'deepseek-chat' }] }], errors: [], state: 'ok', sampledAt: '2026-10-12T17:00:00Z' }
@@ -426,6 +435,21 @@ function fakeClock() {
 // ---------------------------------------------------------------------------
 const tests = []
 function test(name, fn) { tests.push([name, fn]) }
+
+test('页面与管理样式由所在页面持有，卸载不留下全局样式', async () => {
+  const clock = { ...fakeClock(), document: { ...fakeDocument, head: {
+    appendChild() { throw new Error('stylesheet escaped the panel') },
+  } } }
+  const { harness, root } = await mountPage(createFetchMock(), {
+    status: baseStatus({ management: { protocolVersion: 1 } }), models: MODELS_OK, clock,
+  })
+  const sheets = () => hostNodes(root).filter(n => n.tag === 'style').map(n => n.props['data-plugin-css'])
+  assert.deepEqual(sheets(), ['hindsight-gui', 'hindsight-management'])
+  switchTab(harness, root, '安全')
+  assert.deepEqual(sheets(), ['hindsight-gui', 'hindsight-management'])
+  harness.unmount(root)
+  assert.deepEqual(sheets(), [])
+})
 
 test('15秒轮询不覆盖 dirty 草稿；discard 回到最新服务器状态', async () => {
   const fetchMock = createFetchMock()
@@ -1001,6 +1025,26 @@ test('保存期间又有新编辑时服务操作中止，不用旧配置执行',
   switchTab(harness, root, '记忆与连接')
   assert.equal(apiUrlInput(root).props.value, 'http://127.0.0.1:7778', 'newest input kept')
   assert.ok(pageText(root).includes('有未保存的更改'), 'newest edit still dirty')
+})
+
+test('刷新失败后明细与页头同时标为未知，重试成功前不恢复旧的健康状态', async () => {
+  const fetch = createFetchMock(), status = baseStatus()
+  const { harness, root } = await mountPage(fetch, { status, models: MODELS_OK, tab: '概览' })
+  const row = key => textOfNode(hostNodes(root).find(n => n.props.className === 'dsh-hsp-row' && textOfNode(n.children[0]) === key))
+  assert.ok(row('API').includes('运行中') && row('控制台').includes('运行中'))
+  click(buttonByText(root, '刷新状态'))
+  await fetch.respond('/status', { status: 503, payload: { error: 'offline' } }); await harness.settle()
+  const unknown = () => {
+    assert.ok(pageText(root).includes('API 状态未知'))
+    for (const key of ['API', '控制台', '归属']) assert.ok(row(key).includes('状态未知'), key)
+    assert.ok(!pageText(root).includes('postgres'))
+    assert.equal(buttonByText(root, '重启服务').props.disabled, true)
+  }
+  unknown()
+  click(buttonByText(root, '重试')); harness.flush(); unknown()
+  await fetch.respond('/status', { payload: status }); await harness.settle()
+  assert.ok(row('API').includes('运行中') && row('控制台').includes('运行中'))
+  harness.unmount(root)
 })
 
 test('裸模型 ID 保持可见，不被不存在的下拉选项吞掉', async () => {
@@ -1587,12 +1631,13 @@ test('英文模式下五个分类不残留中文，语言选项落盘并即时�
   const store = new Map([['dsh-hindsight-gui.locale', 'en']])
   const clock = { window: makeFakeWindow(store), Event: FakeEvent }
   const managed = baseStatus({ management: { protocolVersion: 1 } })
+  managed.server.embeddingPreview.note = '继承现有启动环境；未显示的模型/维度由 Hindsight 或远端服务决定'
+  managed.server.embeddingPreview.warnings = ['服务返回的自定义详情']
+  managed.server.resolutions = [{ scope: 'default', mode: 'default', note: '未指定，继承启动环境或 hindsight-api 默认；不是当前服务配置' }]
   const { harness, root } = await mountPage(createFetchMock(), { status: managed, models: MODELS_OK, tab: 'Overview', clock })
 
-  // Host-supplied diagnostics are rendered verbatim (the plugin's lib/ layer is
-  // still Chinese-only), so the fixture note is whitelisted here. Everything
-  // else on screen must come from the translated client.
-  const hostText = ['旧配置继承预览']
+  // Only opaque upstream detail is exempt. The real Host preview above must translate.
+  const hostText = ['服务返回的自定义详情']
   const assertEnglish = (where) => {
     // The language selector deliberately lists each language in its own script,
     // so "中文" there is a language name rather than untranslated UI text.
@@ -1609,9 +1654,14 @@ test('英文模式下五个分类不残留中文，语言选项落盘并即时�
   }
 
   assertEnglish('overview')
+  toggleDetails(harness, root, 'Launch and runtime details')
+  assertEnglish('expanded service details')
+  toggleDetails(harness, root, 'Launch options')
+  assertEnglish('expanded launch options')
   for (const tab of ['Memory & connection', 'Models', 'Security', 'Advanced', 'Overview']) {
     switchTab(harness, root, tab)
     assertEnglish(tab)
+    if (tab === 'Models') assert.ok(pageText(root).includes(hostText[0]))
   }
 
   const language = hostNodes(root, true).find((n) => n.tag === 'select' && n.props['aria-label'] === 'Interface language')
@@ -1624,6 +1674,188 @@ test('英文模式下五个分类不残留中文，语言选项落盘并即时�
   assert.ok(pageText(root).includes('未保存的更改') || pageText(root).includes('当前表单与已保存设置一致'), '切回中文即时生效')
   const languageZh = hostNodes(root, true).find((n) => n.tag === 'select' && n.props['aria-label'] === '界面语言')
   assert.equal(languageZh.props.value, 'zh', '选择器反映当前语言')
+})
+
+function makeHostLocale(initial) {
+  let active = initial
+  const listeners = new Set()
+  return {
+    getSnapshot: () => ({ active }),
+    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
+    setLocale(next) { active = next; for (const listener of listeners) listener() },
+    listenerCount: () => listeners.size,
+  }
+}
+
+function languageInput(root) {
+  return hostNodes(root).find((n) => n.tag === 'select' && ['界面语言', 'Interface language'].includes(n.props['aria-label']))
+}
+
+test('宿主可迟到；旧偏好优先，跟随与同语言覆盖切换不丢设置草稿', async () => {
+  const key = 'dsh-hindsight-gui.locale'
+  const store = new Map([[key, 'zh']])
+  const fetch = createFetchMock()
+  const browser = { window: makeFakeWindow(store), Event: FakeEvent, navigator: { languages: ['zh-TW'] } }
+  const { harness, root, attachLocale, detachLocale } = await mountPage(fetch, { status: baseStatus(), models: MODELS_OK, clock: browser })
+  const host = makeHostLocale('en')
+  change(apiUrlInput(root), 'http://localhost:9555')
+  harness.flush()
+  attachLocale(host)
+  harness.flush()
+  assert.equal(languageInput(root).props.value, 'zh', '保留旧的显式插件设置')
+  assert.ok(tabByName(root, '记忆与连接'))
+
+  change(languageInput(root), 'auto')
+  harness.flush()
+  assert.equal(store.has(key), false)
+  assert.equal(languageInput(root).props.value, 'auto')
+  assert.equal(tabByName(root, 'Memory & connection').props['aria-selected'], true)
+  assert.ok(pageText(root).includes('Unsaved changes'))
+  assert.equal(apiUrlInput(root).props.value, 'http://localhost:9555')
+
+  change(languageInput(root), 'en')
+  host.setLocale('zh')
+  harness.flush()
+  assert.equal(store.get(key), 'en', '显式选中已在显示的语言也必须持久化')
+  assert.ok(tabByName(root, 'Memory & connection'))
+
+  change(languageInput(root), 'auto')
+  harness.flush()
+  assert.ok(tabByName(root, '记忆与连接'))
+  host.setLocale('en')
+  harness.flush()
+  assert.ok(tabByName(root, 'Memory & connection'), '跟随模式接收后续宿主变化')
+  assert.equal(apiUrlInput(root).props.value, 'http://localhost:9555')
+  assert.equal(fetch.calls.length, 2, '切语言不重跑页面加载或改变草稿基线')
+
+  detachLocale()
+  harness.flush()
+  assert.equal(host.listenerCount(), 0, '卸载宿主注入时释放订阅')
+  assert.ok(tabByName(root, '记忆与连接'), '失去宿主服务后退回浏览器语言')
+  harness.unmount(root)
+})
+
+test('显示中的确认弹窗、进行中提示及请求失败随宿主语言切换，保留输入与原始数据', async () => {
+  const id = '未知'
+  const store = new Map([['dsh-hindsight-gui.bankId', id]])
+  const fetch = createFetchMock()
+  const host = makeHostLocale('zh')
+  const status = baseStatus({ management: { protocolVersion: 1 } })
+  const { harness, root, detachLocale } = await mountPage(fetch, {
+    status, models: MODELS_OK, tab: '高级', hostLocale: host,
+    clock: { window: makeFakeWindow(store), Event: FakeEvent },
+  })
+  const apiUrl = status.api.url
+  await fetch.respond('op=diagnostics', { payload: { op: 'diagnostics', apiUrl, data: { operations: { aliasAdd: { enabled: true } } } } })
+  await fetch.respond('op=aliases', { payload: { op: 'aliases', apiUrl, bankId: id, data: { aliases: [] } } })
+  await harness.settle()
+  const byAria = (label) => inputs(root, 'text').find((node) => node.props['aria-label'] === label)
+  change(byAria('新别名'), id)
+  harness.flush()
+  click(buttonByText(root, '添加…'))
+  harness.flush()
+  const dialog = () => hostNodes(root).find((node) => node.tag === 'dialog')
+  const nativeDialog = dialog().props.ref.current
+  assert.equal(nativeDialog.open, true)
+  let cancelPrevented = false
+  const cancel = () => dialog().props.onCancel({ preventDefault() { cancelPrevented = true } })
+  assert.equal(dialog().props['aria-label'], '添加别名')
+  change(byAria('输入 未知 以确认操作目标'), id)
+  const ackLabel = hostNodes(root).find((n) => n.tag === 'label' && textOfNode(n).includes('我已知晓上述风险与影响。'))
+  check(ackLabel.children.find((n) => n.tag === 'input'), true)
+  harness.flush()
+
+  host.setLocale('en')
+  harness.flush()
+  assert.equal(dialog().props['aria-label'], 'Add alias')
+  assert.match(textOfNode(dialog()), /Alias未知.*alias routing/)
+  assert.equal(byAria('Type 未知 to confirm the operation target').props.value, id)
+  const confirm = buttonByText(root, 'Confirm and execute')
+  assert.equal(confirm.props.disabled, false, '确认复选框保持原状态')
+  click(confirm)
+  click(confirm) // another event before React commits the disabled state
+  cancel()
+  assert.equal(cancelPrevented, true)
+  harness.flush()
+  assert.match(textOfNode(dialog()), /Requesting the confirmation token/)
+  host.setLocale('zh')
+  harness.flush()
+  assert.match(textOfNode(dialog()), /正在请求确认令牌/)
+  const prepareBody = JSON.parse(fetch.calls.find((call) => typeof call.body === 'string' && JSON.parse(call.body).op === 'prepare').body)
+  assert.equal(prepareBody.params.parameters.alias, id)
+  assert.equal(prepareBody.params.typedSubject, id)
+
+  await fetch.respond((_url, call) => typeof call.body === 'string' && JSON.parse(call.body).op === 'prepare', { payload: { apiUrl, data: {} } })
+  await harness.settle()
+  assert.match(textOfNode(dialog()), /宿主未返回有效的确认令牌/)
+  host.setLocale('en')
+  harness.flush()
+  assert.match(textOfNode(dialog()), /The host returned no valid confirmation token/)
+  assert.equal(fetch.calls.filter((call) => call.method === 'POST').length, 1, '切语言不额外发起操作')
+  cancel()
+  harness.flush()
+  assert.equal(dialog(), undefined, 'Escape dismisses an idle dialog')
+  assert.equal(nativeDialog.open, false)
+  detachLocale()
+  harness.unmount(root)
+})
+
+test('诊断区分存活和就绪，显示宿主判定、失败原因、未知与旧版结果', async () => {
+  const fetch = createFetchMock(), host = makeHostLocale('en')
+  const status = baseStatus({ management: { protocolVersion: 1 } })
+  const { harness, root, detachLocale } = await mountPage(fetch, { status, models: MODELS_OK, tab: 'Overview', hostLocale: host })
+  const show = async (liveness, readiness) => {
+    await fetch.respond('op=diagnostics', { payload: { op: 'diagnostics', apiUrl: status.api.url, data: { liveness, readiness } } })
+    await harness.settle()
+  }
+  const field = label => {
+    const row = hostNodes(root).find(n => n.children.some(c => c.tag === 'dt' && textOfNode(c) === label))
+    return textOfNode(row.children.find(n => n.tag === 'dd'))
+  }
+  await show({ state: 'ok', status: 'alive' }, { state: 'error', error: '数据库未就绪' })
+  assert.equal(field('Liveness'), 'Passed · alive')
+  assert.equal(field('Readiness'), 'Failed · 数据库未就绪')
+  host.setLocale('zh'); harness.flush()
+  assert.equal(field('存活状态'), '检查通过 · alive')
+  assert.equal(field('就绪状态'), '检查失败 · 数据库未就绪')
+  click(buttonByText(root, '刷新诊断'))
+  await show({ state: 'unknown' }, 'legacy-ready')
+  assert.equal(field('存活状态'), '未知')
+  assert.equal(field('就绪状态'), 'legacy-ready')
+  detachLocale(); harness.unmount(root)
+})
+
+test('任务队列跟随面板时间格式，未知状态安全降级且自定义统计字段原样显示', async () => {
+  const id = 'test-bank'
+  const stamp = '2026-07-13T12:34:56Z'
+  const store = new Map([['dsh-hindsight-gui.bankId', id]])
+  const fetch = createFetchMock()
+  const host = makeHostLocale('zh')
+  const status = baseStatus({ management: { protocolVersion: 1 }, sampledAt: stamp })
+  const { harness, root, detachLocale } = await mountPage(fetch, {
+    status, models: MODELS_OK, tab: '概览', hostLocale: host,
+    clock: { window: makeFakeWindow(store), Event: FakeEvent },
+  })
+  const apiUrl = status.api.url
+  await fetch.respond('op=stats', { payload: { op: 'stats', apiUrl, bankId: id, data: { ['__proto__']: 1, constructor: 2, '未知': 3 } } })
+  const item = { operation_id: 'one', status: 'constructor', created_at: stamp, error_message: '未知' }
+  await fetch.respond('op=operations', { payload: { op: 'operations', apiUrl, bankId: id, data: { items: [item], total: 1 } } })
+  await harness.settle()
+  const row = () => hostNodes(root).find((node) => node.tag === 'tr' && textOfNode(node).startsWith('one'))
+  const scrollRegion = () => hostNodes(root).find((node) => node.props.role === 'region' && node.props.tabIndex === 0 && node.children.some(child => child.tag === 'table'))
+  assert.equal(scrollRegion().props['aria-label'], '任务队列')
+  assert.ok(textOfNode(row()).includes(new Date(stamp).toLocaleString('zh')))
+  host.setLocale('en')
+  harness.flush()
+  assert.equal(scrollRegion().props['aria-label'], 'Operation queue')
+  assert.deepEqual(Array.from(row().children).filter((node) => node.tag === 'td').slice(2, 5).map(textOfNode), [
+    'Unknown', new Date(stamp).toLocaleString('en'), '未知',
+  ])
+  assert.ok(pageText(root).includes('Status sampled ' + new Date(stamp).toLocaleTimeString('en')))
+  const statKeys = hostNodes(root).filter((node) => node.tag === 'dt').map(textOfNode)
+  for (const key of ['__proto__', 'constructor', '未知']) assert.ok(statKeys.includes(key), `${key} stays verbatim`)
+  detachLocale()
+  harness.unmount(root)
 })
 
 

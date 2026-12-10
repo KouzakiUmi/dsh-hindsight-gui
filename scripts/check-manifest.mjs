@@ -7,11 +7,11 @@
  *
  * Run: node scripts/check-manifest.mjs
  */
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, globSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
-import { globSync } from 'node:fs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const read = (relative) => readFileSync(join(root, relative), 'utf8')
@@ -47,8 +47,25 @@ const referenced = new Set([
 ].filter(Boolean))
 
 for (const relative of referenced) {
-  if (!existsSync(join(root, relative))) problems.push(`referenced path does not exist: ${relative}`)
+  const exists = relative.includes('*') ? globSync(relative, { cwd: root }).length > 0 : existsSync(join(root, relative))
+  if (!exists) problems.push(`referenced path does not exist: ${relative}`)
 }
+
+// The manager reads display resources through public exports without loading JS.
+const fromPackage = createRequire(join(root, 'package.json'))
+for (const locale of ['en', 'zh']) {
+  const id = `${NAME}/locale/${locale}.json`
+  try {
+    const { meta } = fromPackage(id)
+    for (const field of ['title', 'description']) {
+      if (typeof meta?.[field] !== 'string' || !meta[field].trim()) problems.push(`${id}: missing meta.${field}`)
+    }
+  } catch (error) { problems.push(`${id}: ${error.message}`) }
+}
+try {
+  const icon = fromPackage.resolve(`${NAME}/icon`)
+  if (!statSync(icon).isFile() || statSync(icon).size > 256 * 1024) problems.push('invalid plugin icon')
+} catch (error) { problems.push(`icon: ${error.message}`) }
 
 // Each `files` entry must match at least one shipped file.
 for (const pattern of pkg.files ?? []) {
@@ -104,11 +121,9 @@ if (wrapper.includes('dsh-hindsight-panel')) {
   problems.push('lib/client.js still references the old plugin name dsh-hindsight-panel')
 }
 
-const sourceTime = statSync(join(root, 'src', 'client', 'index.tsx')).mtimeMs
-const bundleTime = statSync(join(root, 'lib', 'client.js')).mtimeMs
-if (sourceTime > bundleTime) {
-  problems.push('lib/client.js is older than src/client/index.tsx — run `pnpm build:client`')
-}
+// Git checkout times say nothing about content; this also covers imported
+// management, locale and shared-contract changes, not just the main TSX file.
+execFileSync(process.execPath, [join(root, 'scripts/build-client.mjs'), '--check'], { stdio: 'inherit' })
 
 // --- syntax check every shipped JS ---------------------------------------
 if (!existsSync(join(root, 'lib/python/dsh_hindsight_control.py'))) problems.push('missing Python cooperative-control adapter')

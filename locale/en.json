@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Hindsight settings",
+    "description": "Open Hindsight in the sidebar to check service health and configure memory banks, connections and models. Connect an existing Hindsight API; this plugin does not install the service or provide memory tools."
+  }
+}

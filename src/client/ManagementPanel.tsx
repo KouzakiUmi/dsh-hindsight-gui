@@ -11,7 +11,7 @@
  *   草稿随分类切换保留（隐藏不卸载），轮询不覆盖脏草稿。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { t, tf } from './i18n'
+import { t, tf, getLocale, message as msg, joinMessages, renderMessage, localError, errorMessage } from './i18n'
 import {
   BANK_FIELDS,
   COST_OPERATIONS,
@@ -29,7 +29,7 @@ const QUEUE_PAGE = 20
 
 const CSS = [
   '.' + P + 'root{display:flex;flex-direction:column;gap:18px;width:100%;min-width:0;box-sizing:border-box;',
-  'color:var(--dsw-alias-label-primary,#1a1a1a);font:inherit;font-size:13px;line-height:21px;color-scheme:light;}',
+  'color:var(--dsw-alias-label-primary,#1a1a1a);font:inherit;font-size:13px;line-height:21px;color-scheme:inherit;}',
   '.' + P + 'root *{box-sizing:border-box;}',
   '.' + P + 'section{display:flex;flex-direction:column;gap:18px;min-width:0;}',
   '.' + P + 'section[hidden]{display:none;}',
@@ -46,12 +46,12 @@ const CSS = [
   '.' + P + 'input,.' + P + 'select{box-sizing:border-box;width:100%;height:36px;padding:0 11px;border-radius:8px;',
   'border:.5px solid var(--dsw-alias-border-l2,rgba(0,0,0,.18));',
   'background-color:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-base,#fff));color:var(--dsw-alias-label-primary,inherit);',
-  'font:inherit;font-size:13px;color-scheme:light dark;}',
+  'font:inherit;font-size:13px;color-scheme:inherit;max-width:100%;}',
   '.' + P + 'select option{background-color:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#1a1a1a);}',
   '.' + P + 'textarea{box-sizing:border-box;width:100%;min-height:72px;padding:8px 11px;border-radius:8px;',
   'border:.5px solid var(--dsw-alias-border-l2,rgba(0,0,0,.18));',
   'background-color:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-base,#fff));color:var(--dsw-alias-label-primary,inherit);',
-  'font:inherit;font-size:12.5px;line-height:18px;resize:vertical;color-scheme:light dark;}',
+  'font:inherit;font-size:12.5px;line-height:18px;resize:vertical;color-scheme:inherit;}',
   '.' + P + 'input:focus,.' + P + 'select:focus,.' + P + 'textarea:focus{outline:2px solid var(--dsw-alias-brand-primary,#3b82f6);outline-offset:1px;}',
   '.' + P + 'input:disabled,.' + P + 'select:disabled,.' + P + 'textarea:disabled{opacity:.55;}',
   '.' + P + 'check{display:flex;align-items:flex-start;gap:8px;cursor:pointer;}',
@@ -59,25 +59,26 @@ const CSS = [
   '.' + P + 'btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 14px;',
   'border-radius:8px;border:.5px solid var(--dsw-alias-border-l2,rgba(0,0,0,.14));',
   'background:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.045));color:inherit;font:inherit;font-size:13px;',
-  'cursor:pointer;white-space:nowrap;}',
+  'cursor:pointer;max-width:100%;overflow-wrap:anywhere;}',
   '.' + P + 'btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-active,rgba(0,0,0,.09));}',
   '.' + P + 'btn:disabled{opacity:.5;cursor:default;}',
-  '.' + P + 'btnprimary{background:var(--dsw-alias-brand-primary,#3b82f6);border-color:transparent;color:#fff;}',
-  '.' + P + 'btnprimary:hover:not(:disabled){background:var(--dsw-alias-brand-primary-hover,#2563eb);}',
-  '.' + P + 'btndanger{border-color:rgba(220,38,38,.45);color:var(--dsw-alias-status-error,#b91c1c);background:transparent;}',
+  '.' + P + 'btnprimary{background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary,#3b82f6));border-color:transparent;color:var(--dsw-alias-label-primary-foreground,#fff);}',
+  '.' + P + 'btnprimary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover,#2563eb);}',
+  '.' + P + 'btndanger{border-color:rgba(220,38,38,.45);color:var(--dsw-alias-state-error-primary,#b91c1c);background:transparent;}',
   '.' + P + 'btndanger:hover:not(:disabled){background:rgba(220,38,38,.08);}',
   '.' + P + 'pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:2px 10px;border-radius:999px;',
   'border:.5px solid transparent;white-space:nowrap;}',
-  '.' + P + 'pill-ok{color:var(--dsw-alias-status-success,#15803d);background:rgba(22,163,74,.1);border-color:rgba(22,163,74,.3);}',
-  '.' + P + 'pill-bad{color:var(--dsw-alias-status-error,#b91c1c);background:rgba(220,38,38,.08);border-color:rgba(220,38,38,.3);}',
-  '.' + P + 'pill-warn{color:var(--dsw-alias-status-warning,#a16207);background:rgba(202,138,4,.1);border-color:rgba(202,138,4,.3);}',
+  '.' + P + 'pill-ok{color:var(--dsw-alias-state-success-primary,#15803d);background:rgba(22,163,74,.1);border-color:rgba(22,163,74,.3);}',
+  '.' + P + 'pill-bad{color:var(--dsw-alias-state-error-primary,#b91c1c);background:rgba(220,38,38,.08);border-color:rgba(220,38,38,.3);}',
+  '.' + P + 'pill-warn{color:var(--dsw-alias-state-warn-label,#a16207);background:rgba(202,138,4,.1);border-color:rgba(202,138,4,.3);}',
   '.' + P + 'pill-mute{color:var(--dsw-alias-label-tertiary,#6b7280);background:rgba(107,114,128,.1);border-color:rgba(107,114,128,.25);}',
   '.' + P + 'errbanner{display:flex;gap:8px;padding:10px 12px;border-radius:8px;background:rgba(220,38,38,.07);',
-  'border:.5px solid rgba(220,38,38,.3);color:var(--dsw-alias-status-error,#b91c1c);}',
+  'border:.5px solid rgba(220,38,38,.3);color:var(--dsw-alias-state-error-primary,#b91c1c);}',
   '.' + P + 'notice{padding:8px 12px;border-radius:8px;background:rgba(22,163,74,.08);',
-  'border:.5px solid rgba(22,163,74,.3);color:var(--dsw-alias-status-success,#15803d);}',
+  'border:.5px solid rgba(22,163,74,.3);color:var(--dsw-alias-state-success-primary,#15803d);}',
   '.' + P + 'actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}',
   '.' + P + 'table{width:100%;border-collapse:collapse;font-size:12.5px;}',
+  '.' + P + 'tablescroll{max-width:100%;overflow-x:auto;}',
   '.' + P + 'table th{text-align:left;padding:6px 8px;color:var(--dsw-alias-label-tertiary,#8a8a8a);font-weight:600;',
   'border-bottom:.5px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));}',
   '.' + P + 'table td{padding:8px;border-bottom:.5px solid var(--dsw-alias-border-l2,rgba(0,0,0,.08));vertical-align:top;word-break:break-word;}',
@@ -86,11 +87,11 @@ const CSS = [
   '@media (max-width:680px){.' + P + 'kv{grid-template-columns:minmax(0,1fr);}}',
   '.' + P + 'kv dt{color:var(--dsw-alias-label-tertiary,#8a8a8a);margin:0;}',
   '.' + P + 'kv dd{margin:0;min-width:0;word-break:break-word;}',
-  '.' + P + 'overlay{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.4);',
-  'display:flex;align-items:center;justify-content:center;padding:24px;}',
-  '.' + P + 'dialog{background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#1a1a1a);',
-  'border-radius:14px;border:.5px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));width:100%;max-width:560px;',
-  'max-height:82vh;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:12px;color-scheme:light;}',
+  '.' + P + 'dialog::backdrop{background:var(--dsw-alias-bg-mask-3,rgba(0,0,0,.48));}',
+  '.' + P + 'dialog{box-sizing:border-box;background:var(--dsw-alias-bg-layer-1,Canvas);color:var(--dsw-alias-label-primary,CanvasText);',
+  'border-radius:14px;border:.5px solid var(--dsw-alias-border-l2);width:min(560px,calc(100% - 24px));',
+  'max-height:calc(100dvh - 32px);overflow:auto;padding:20px;margin:auto;color-scheme:inherit;}',
+  '.' + P + 'dialog[open]{display:flex;flex-direction:column;gap:12px;}',
   '.' + P + 'dlgtitle{margin:0;font-size:16px;font-weight:650;}',
   '.' + P + 'risk{padding:10px 12px;border-radius:8px;background:rgba(202,138,4,.08);border:.5px solid rgba(202,138,4,.3);}',
   '.' + P + 'pre{margin:0;padding:10px 12px;border-radius:8px;background:var(--dsw-alias-bg-layer-2,rgba(0,0,0,.04));',
@@ -103,20 +104,8 @@ const CSS = [
   '.' + P + 'block{border:.5px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));border-radius:8px;',
   'padding:10px 12px;display:flex;flex-direction:column;gap:6px;}',
   '.' + P + 'blockoff{opacity:.55;}',
-]
-
-let cssReady = false
-
-/** Inject the management-panel stylesheet once (shares the host theme variables). */
-function ensureMgmtStyles() {
-  if (cssReady || typeof document === 'undefined') return
-  cssReady = true
-  if (document.getElementById(P + 'styles')) return
-  const style = document.createElement('style')
-  style.id = P + 'styles'
-  style.textContent = CSS.join('\n')
-  document.head.appendChild(style)
-}
+  '@container hindsight-settings (max-width:620px){.' + P + 'field,.' + P + 'kv{grid-template-columns:minmax(0,1fr);}.' + P + 'card{padding:14px;}.' + P + 'table{min-width:24rem;}}',
+].join('\n')
 
 const encoder = new TextEncoder()
 
@@ -124,13 +113,8 @@ function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function errText(err) {
-  if (err instanceof Error && err.message) return err.message
-  return String(err)
-}
-
 function staleError() {
-  const err = new Error(t('响应已过期（目标已变更或面板已卸载），已丢弃。'))
+  const err = localError('响应已过期（目标已变更或面板已卸载），已丢弃。')
   err.stale = true
   return err
 }
@@ -143,7 +127,7 @@ function fmtTime(value) {
   if (typeof value !== 'string' || !value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString()
+  return date.toLocaleString(getLocale())
 }
 
 function fmtBytes(n) {
@@ -160,11 +144,11 @@ function shortId(id) {
 /** Client-side alias validation (host re-validates authoritatively). */
 function aliasProblem(alias) {
   const text = alias.trim()
-  if (!text) return t('别名不能为空。')
-  if (encoder.encode(text).length > 192) return t('别名超过 192 字节（UTF-8）上限。')
-  if (/[\x00-\x1f\x7f]/.test(text)) return t('别名不能包含控制字符。')
-  if (/[\\/]/.test(text)) return t('别名不能包含斜杠或反斜杠。')
-  if (text === '.' || text === '..') return t('别名不能是路径片段。')
+  if (!text) return msg('别名不能为空。')
+  if (encoder.encode(text).length > 192) return msg('别名超过 192 字节（UTF-8）上限。')
+  if (/[\x00-\x1f\x7f]/.test(text)) return msg('别名不能包含控制字符。')
+  if (/[\\/]/.test(text)) return msg('别名不能包含斜杠或反斜杠。')
+  if (text === '.' || text === '..') return msg('别名不能是路径片段。')
   return null
 }
 
@@ -186,31 +170,31 @@ function valueToText(kind, value) {
 function textToValue(kind, text, meta) {
   if (kind === 'boolean') return { ok: true, value: text === 'true' }
   if (kind === 'integer') {
-    if (!/^-?\d+$/.test(text.trim())) return { ok: false, error: t('必须是整数') }
+    if (!/^-?\d+$/.test(text.trim())) return { ok: false, error: msg('必须是整数') }
     const n = parseInt(text.trim(), 10)
-    if (meta && typeof meta.min === 'number' && n < meta.min) return { ok: false, error: tf('不能小于 {0}', [meta.min]) }
-    if (meta && typeof meta.max === 'number' && n > meta.max) return { ok: false, error: tf('不能大于 {0}', [meta.max]) }
+    if (meta && typeof meta.min === 'number' && n < meta.min) return { ok: false, error: msg('不能小于 {0}', meta.min) }
+    if (meta && typeof meta.max === 'number' && n > meta.max) return { ok: false, error: msg('不能大于 {0}', meta.max) }
     return { ok: true, value: n }
   }
   if (kind === 'number') {
     const n = parseFloat(text.trim())
-    if (!Number.isFinite(n)) return { ok: false, error: t('必须是数字') }
-    if (meta && typeof meta.min === 'number' && n < meta.min) return { ok: false, error: tf('不能小于 {0}', [meta.min]) }
-    if (meta && typeof meta.max === 'number' && n > meta.max) return { ok: false, error: tf('不能大于 {0}', [meta.max]) }
+    if (!Number.isFinite(n)) return { ok: false, error: msg('必须是数字') }
+    if (meta && typeof meta.min === 'number' && n < meta.min) return { ok: false, error: msg('不能小于 {0}', meta.min) }
+    if (meta && typeof meta.max === 'number' && n > meta.max) return { ok: false, error: msg('不能大于 {0}', meta.max) }
     return { ok: true, value: n }
   }
   if (kind === 'json') {
     try {
       return { ok: true, value: JSON.parse(text) }
     } catch (err) {
-      return { ok: false, error: t('JSON 解析失败：') + errText(err) }
+      return { ok: false, error: joinMessages([msg('JSON 解析失败：'), errorMessage(err)]) }
     }
   }
   if (kind === 'lines') {
     return { ok: true, value: text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0) }
   }
   if (kind === 'choice' && meta && Array.isArray(meta.choices) && !meta.choices.includes(text)) {
-    return { ok: false, error: tf('必须是 {0} 之一', [meta.choices.join(' / ')]) }
+    return { ok: false, error: msg('必须是 {0} 之一', meta.choices.join(' / ')) }
   }
   return { ok: true, value: text }
 }
@@ -218,10 +202,10 @@ function textToValue(kind, text, meta) {
 /** Verify the response echoes the exact request target; mismatched responses are discarded. */
 function verifyEcho(input, res) {
   if (!isRecord(res) || res.op !== input.op || res.apiUrl !== input.apiUrl) {
-    throw new Error(t('响应与请求目标不一致，已丢弃。'))
+    throw localError('响应与请求目标不一致，已丢弃。')
   }
   if (input.bankId !== undefined && res.bankId !== input.bankId) {
-    throw new Error(t('响应与请求目标不一致，已丢弃。'))
+    throw localError('响应与请求目标不一致，已丢弃。')
   }
 }
 
@@ -264,6 +248,16 @@ function MgmtPill({ tone, children }) {
   return <span className={P + 'pill ' + P + 'pill-' + (tone || 'mute')}>{children}</span>
 }
 
+/** Host probes have a verdict plus optional (already redacted) upstream detail. */
+function HealthProbe({ value }) {
+  if (typeof value === 'string') return value || t('未知') // older diagnostic payloads
+  const state = isRecord(value) ? value.state : null
+  const detail = typeof value?.error === 'string' && value.error ? value.error : value?.status
+  return <><MgmtPill tone={state === 'ok' ? 'ok' : state === 'error' ? 'bad' : 'mute'}>
+    {state === 'ok' ? t('检查通过') : state === 'error' ? t('检查失败') : t('未知')}
+  </MgmtPill>{typeof detail === 'string' && detail && <span> · {detail}</span>}</>
+}
+
 const OP_STATUS = {
   pending: ['待处理', 'warn'],
   processing: ['进行中', 'warn'],
@@ -273,7 +267,7 @@ const OP_STATUS = {
 }
 
 function OpPill({ status }) {
-  const entry = OP_STATUS[status] || [t('未知'), 'mute']
+  const entry = typeof status === 'string' && Object.hasOwn(OP_STATUS, status) ? OP_STATUS[status] : ['未知', 'mute']
   return <MgmtPill tone={entry[1]}>{t(entry[0])}</MgmtPill>
 }
 
@@ -377,7 +371,7 @@ function OpProgress({ progress }) {
         <div className={P + 'progress'}><div className={P + 'progressbar'} style={{ width: percent + '%' }} /></div>
       ) : null}
       {isRecord(progress.detail) ? (
-        <div className={P + 'muted'}>{Object.entries(progress.detail).map(([k, v]) => k + '=' + v).join('，')}</div>
+        <div className={P + 'muted'}>{Object.entries(progress.detail).map(([k, v]) => k + '=' + v).join(t('，'))}</div>
       ) : null}
     </div>
   )
@@ -396,18 +390,19 @@ function ConfirmDialog({ spec, onClose, onExecute }) {
   const [phase, setPhase] = useState('')
   const [error, setError] = useState(null)
   const busyRef = useRef(false)
-  busyRef.current = busy
+  const dialogRef = useRef(null)
   useEffect(() => {
-    const onKey = (event) => {
-      if (event.key === 'Escape' && !busyRef.current) onClose(false, null)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+    // The top layer makes the rest of the host inert. The browser traps focus
+    // and returns it to the opener on close (including keyboard cancellation).
+    const dialog = dialogRef.current
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
   const needCost = spec.cost === true
   const ready = typed === spec.typedSubject && riskOk && (!needCost || costOk) && !busy
   const doConfirm = async () => {
-    if (!ready) return
+    if (!ready || busyRef.current) return
+    busyRef.current = true
     setBusy(true)
     setError(null)
     try {
@@ -415,28 +410,28 @@ function ConfirmDialog({ spec, onClose, onExecute }) {
       onClose(true, res)
     } catch (err) {
       if (isCancel(err)) {
-        setError(t('操作已取消。若实际结果未知，请刷新对应列表核实状态；不会自动重试。'))
+        setError(msg('操作已取消。若实际结果未知，请刷新对应列表核实状态；不会自动重试。'))
       } else {
-        setError(errText(err))
+        setError(errorMessage(err))
       }
+      busyRef.current = false
       setBusy(false)
       setPhase('')
     }
   }
   return (
-    <div className={P + 'overlay'} onMouseDown={() => { if (!busy) onClose(false, null) }}>
-      <div className={P + 'dialog'} role="dialog" aria-modal="true" aria-label={spec.title}
-        onMouseDown={(event) => event.stopPropagation()}>
-        <h3 className={P + 'dlgtitle'}>{spec.title}</h3>
+    <dialog ref={dialogRef} className={P + 'dialog'} role="dialog" aria-modal="true" aria-label={t(spec.title)}
+      onCancel={(event) => { event.preventDefault(); if (!busyRef.current) onClose(false, null) }}>
+        <h3 className={P + 'dlgtitle'}>{t(spec.title)}</h3>
         <dl className={P + 'kv'}>
           {spec.summary.map((row) => (
             <div key={row.label} style={{ display: 'contents' }}>
-              <dt>{row.label}</dt>
-              <dd className={P + 'mono'}>{row.value}</dd>
+              <dt>{t(row.label)}</dt>
+              <dd className={P + 'mono'}>{renderMessage(row.value)}</dd>
             </div>
           ))}
         </dl>
-        <div className={P + 'risk'}>{spec.riskNote}</div>
+        <div className={P + 'risk'}>{renderMessage(spec.riskNote)}</div>
         <details>
           <summary>{t("冻结参数快照（prepare 与执行之间不可变）")}</summary>
           <pre className={P + 'pre'}>{JSON.stringify(spec.params || {}, null, 2)}</pre>
@@ -458,16 +453,15 @@ function ConfirmDialog({ spec, onClose, onExecute }) {
             <span>{t("我已知晓该操作可能产生 LLM 调用费用。")}</span>
           </label>
         ) : null}
-        {error ? <div className={P + 'errbanner'} role="alert"><span>{error}</span></div> : null}
-        {busy ? <div className={P + 'muted'} role="status">{phase || t('处理中…')}</div> : null}
+        {error ? <div className={P + 'errbanner'} role="alert"><span>{renderMessage(error)}</span></div> : null}
+        {busy ? <div className={P + 'muted'} role="status">{t(phase || '处理中…')}</div> : null}
         <div className={P + 'actions'}>
-          <button type="button" className={P + 'btn'} disabled={busy} onClick={() => onClose(false, null)}>{t("取消")}</button>
+          <button type="button" className={P + 'btn'} disabled={busy} onClick={() => { if (!busyRef.current) onClose(false, null) }}>{t("取消")}</button>
           <button type="button" className={P + 'btn ' + P + 'btnprimary'} disabled={!ready} onClick={doConfirm}>
-            {busy ? t('执行中…') : (spec.confirmLabel || t('确认执行'))}
+            {busy ? t('执行中…') : t(spec.confirmLabel || '确认执行')}
           </button>
         </div>
-      </div>
-    </div>
+    </dialog>
   )
 }
 
@@ -538,7 +532,7 @@ function OverviewSection({ active, apiUrl, banks, request, cap, diag, reloadDiag
       setStats({ loading: false, error: null, data: isRecord(res.data) ? res.data : {} })
     } catch (err) {
       if (isCancel(err)) return
-      setStats((prev) => ({ ...prev, loading: false, error: errText(err) }))
+      setStats((prev) => ({ ...prev, loading: false, error: errorMessage(err) }))
     }
   }, [call, apiUrl, bankId])
 
@@ -559,7 +553,7 @@ function OverviewSection({ active, apiUrl, banks, request, cap, diag, reloadDiag
       })
     } catch (err) {
       if (isCancel(err)) return
-      setQueue((prev) => ({ ...prev, loading: false, error: errText(err) }))
+      setQueue((prev) => ({ ...prev, loading: false, error: errorMessage(err) }))
     }
   }, [call, apiUrl, bankId, statusFilter, typeFilter, excludeParents])
 
@@ -570,7 +564,7 @@ function OverviewSection({ active, apiUrl, banks, request, cap, diag, reloadDiag
       setDetail({ loading: false, error: null, data: isRecord(res.data) ? res.data : {} })
     } catch (err) {
       if (isCancel(err)) return
-      setDetail({ loading: false, error: errText(err), data: null })
+      setDetail({ loading: false, error: errorMessage(err), data: null })
     }
   }, [call, apiUrl, bankId])
 
@@ -591,11 +585,11 @@ function OverviewSection({ active, apiUrl, banks, request, cap, diag, reloadDiag
 
   const confirmRowAction = (row, action) => {
     const opName = action === 'retry' ? 'operationRetry' : action === 'cancel' ? 'operationCancel' : 'operationDelete'
-    const titles = { retry: t('重试任务'), cancel: t('取消任务'), delete: t('删除任务记录') }
+    const titles = { retry: '重试任务', cancel: '取消任务', delete: '删除任务记录' }
     const risks = {
-      retry: t('将重新执行该任务，可能再次产生 LLM 调用与费用。'),
-      cancel: t('将请求取消该任务；已开始执行的部分无法回滚。'),
-      delete: t('将永久删除该任务记录（不影响已写入的记忆数据），不可恢复。'),
+      retry: msg('将重新执行该任务，可能再次产生 LLM 调用与费用。'),
+      cancel: msg('将请求取消该任务；已开始执行的部分无法回滚。'),
+      delete: msg('将永久删除该任务记录（不影响已写入的记忆数据），不可恢复。'),
     }
     openConfirm({
       title: titles[action],
@@ -610,8 +604,8 @@ function OverviewSection({ active, apiUrl, banks, request, cap, diag, reloadDiag
       timeoutMs: READ_TIMEOUT,
       summary: [
         { label: 'API', value: apiUrl },
-        { label: t('记忆库'), value: bankId },
-        { label: t('任务 ID'), value: row.operation_id },
+        { label: '记忆库', value: bankId },
+        { label: '任务 ID', value: row.operation_id },
       ],
       onDone: () => {
         loadQueue(offset)
@@ -633,7 +627,7 @@ function OverviewSection({ active, apiUrl, banks, request, cap, diag, reloadDiag
             {diag.loading ? t('读取中…') : t('刷新诊断')}
           </button>
         </div>
-        {diag.error ? <div className={P + 'errbanner'} role="alert"><span>{t("诊断读取失败：")}{diag.error}</span></div> : null}
+        {diag.error ? <div className={P + 'errbanner'} role="alert"><span>{t("诊断读取失败：")}{renderMessage(diag.error)}</span></div> : null}
         {!diagData && !diag.loading && !diag.error ? <div className={P + 'muted'} role="status">{t("尚未读取诊断信息。")}</div> : null}
         {diag.loading ? <div className={P + 'muted'} role="status">{t("读取中…")}</div> : null}
         {diagData ? (
@@ -641,8 +635,8 @@ function OverviewSection({ active, apiUrl, banks, request, cap, diag, reloadDiag
             <dl className={P + 'kv'}>
               <div style={{ display: 'contents' }}><dt>{t("插件版本")}</dt><dd>{diagData.pluginVersion ?? t('未知')}</dd></div>
               <div style={{ display: 'contents' }}><dt>{t("API 版本")}</dt><dd>{diagData.apiVersion ?? t('未知')}</dd></div>
-              <div style={{ display: 'contents' }}><dt>{t("存活状态")}</dt><dd>{typeof diagData.liveness === 'string' ? diagData.liveness : t('未知')}</dd></div>
-              <div style={{ display: 'contents' }}><dt>{t("就绪状态")}</dt><dd>{typeof diagData.readiness === 'string' ? diagData.readiness : t('未知')}</dd></div>
+              <div style={{ display: 'contents' }}><dt>{t("存活状态")}</dt><dd><HealthProbe value={diagData.liveness} /></dd></div>
+              <div style={{ display: 'contents' }}><dt>{t("就绪状态")}</dt><dd><HealthProbe value={diagData.readiness} /></dd></div>
               <div style={{ display: 'contents' }}><dt>{t("认证")}</dt><dd>{diagData.auth == null ? t('未知') : (typeof diagData.auth === 'string' ? diagData.auth : JSON.stringify(diagData.auth))}</dd></div>
               <div style={{ display: 'contents' }}><dt>{t("记忆后端")}</dt><dd>{diagData.memory == null ? t('未知') : (typeof diagData.memory === 'string' ? diagData.memory : JSON.stringify(diagData.memory))}</dd></div>
             </dl>
@@ -672,12 +666,12 @@ function OverviewSection({ active, apiUrl, banks, request, cap, diag, reloadDiag
           </button>
         </div>
         <BankPicker banks={banks} value={bankId} onChange={setBankId} />
-        {stats.error ? <div className={P + 'errbanner'} role="alert"><span>{t("统计读取失败：")}{stats.error}</span></div> : null}
+        {stats.error ? <div className={P + 'errbanner'} role="alert"><span>{t("统计读取失败：")}{renderMessage(stats.error)}</span></div> : null}
         {stats.data ? (
           <dl className={P + 'kv'}>
             {Object.entries(stats.data).filter(([key]) => key !== 'bank_id').map(([key, value]) => (
               <div key={key} style={{ display: 'contents' }}>
-                <dt>{t(STAT_LABELS[key] || key)}</dt>
+                 <dt>{Object.hasOwn(STAT_LABELS, key) ? t(STAT_LABELS[key]) : key}</dt>
                 <dd>
                   {value == null ? '—'
                     : typeof value === 'number' || typeof value === 'boolean' ? String(value)
@@ -728,10 +722,10 @@ function OverviewSection({ active, apiUrl, banks, request, cap, diag, reloadDiag
             <div className={P + 'hint'}>{t("筛选在点击「查询」后生效。")}</div>
           </div>
         </div>
-        {queue.error ? <div className={P + 'errbanner'} role="alert"><span>{t("队列读取失败：")}{queue.error}</span></div> : null}
+        {queue.error ? <div className={P + 'errbanner'} role="alert"><span>{t("队列读取失败：")}{renderMessage(queue.error)}</span></div> : null}
         {queue.items ? (
           queue.items.length === 0 ? <div className={P + 'muted'}>{t("没有符合条件的任务。")}</div> : (
-            <table className={P + 'table'}>
+            <div className={P + 'tablescroll'} role="region" aria-label={t('任务队列')} tabIndex={0}><table className={P + 'table'}>
               <thead>
                 <tr><th>{t("任务")}</th><th>{t("类型")}</th><th>{t("状态")}</th><th>{t("创建时间")}</th><th>{t("错误")}</th><th>{t("操作")}</th></tr>
               </thead>
@@ -775,7 +769,7 @@ function OverviewSection({ active, apiUrl, banks, request, cap, diag, reloadDiag
                       <tr>
                         <td colSpan={6}>
                           {detail.loading ? <div className={P + 'muted'} role="status">{t("读取详情…")}</div> : null}
-                          {detail.error ? <div className={P + 'errbanner'} role="alert"><span>{detail.error}</span></div> : null}
+                          {detail.error ? <div className={P + 'errbanner'} role="alert"><span>{renderMessage(detail.error)}</span></div> : null}
                           {detail.data ? (
                             <div className={P + 'control'}>
                               <dl className={P + 'kv'}>
@@ -797,7 +791,7 @@ function OverviewSection({ active, apiUrl, banks, request, cap, diag, reloadDiag
                   </tbody>
                 )
               })}
-            </table>
+            </table></div>
           )
         ) : (!queue.loading && !queue.error ? <div className={P + 'muted'}>{t("选择记忆库后点击「查询」。")}</div> : null)}
         {queue.items && queue.items.length > 0 ? (
@@ -874,14 +868,14 @@ function MemorySection({ active, apiUrl, request, cap, openConfirm }) {
     try {
       const res = await call({ op: 'settings', apiUrl, params: { scope: targetScope } })
       const data = isRecord(res.data) ? res.data : null
-      if (!data || !isRecord(data.fields)) throw new Error(t('设置读取结果格式不符合预期。'))
+      if (!data || !isRecord(data.fields)) throw localError('设置读取结果格式不符合预期。')
       const base = buildMemoryBaseline(data)
       setRead(data)
       setBaseline(base)
       setDraft(JSON.parse(JSON.stringify(base)))
     } catch (err) {
       if (isCancel(err)) return
-      setError(errText(err))
+      setError(errorMessage(err))
       setRead(null)
       setBaseline(null)
       setDraft(null)
@@ -919,14 +913,14 @@ function MemorySection({ active, apiUrl, request, cap, openConfirm }) {
     for (const key of dirty.changedKeys) {
       const meta = MEMORY_FIELDS[key]
       const result = textToValue(meta.kind, draft.values[key].text, meta)
-      if (!result.ok) problems.push(t(meta.label) + t('：') + result.error)
+      if (!result.ok) problems.push(joinMessages([msg(meta.label), result.error], msg('：')))
       else patch[key] = result.value
     }
     if (dirty.authChanged && draft.apiAuth.mode === 'reference' && !draft.apiAuth.reference.trim()) {
-      problems.push(t('API 凭据：reference 模式下必须填写凭据引用名'))
+      problems.push(msg('API 凭据：reference 模式下必须填写凭据引用名'))
     }
     if (problems.length > 0) {
-      setError(t('请先修正：') + problems.join('；'))
+      setError(joinMessages([msg('请先修正：'), joinMessages(problems, msg('；'))]))
       return
     }
     const params = {
@@ -941,22 +935,22 @@ function MemorySection({ active, apiUrl, request, cap, openConfirm }) {
       if (draft.apiAuth.mode === 'reference') params.apiAuth.reference = draft.apiAuth.reference.trim()
     }
     openConfirm({
-      title: t('保存记忆与隐私设置'),
+      title: '保存记忆与隐私设置',
       op: 'saveSettings',
       cost: COST_OPERATIONS.includes('saveSettings'),
       apiUrl,
       typedSubject: 'SETTINGS',
-      riskNote: t('记忆行为写入官方集成的配置作用域，认证引用写入本插件配置。已有工作区缓存可能需重新初始化；保存不保证下一轮生效，也不会自动重启。未变更字段不提交。'),
+      riskNote: msg('记忆行为写入官方集成的配置作用域，认证引用写入本插件配置。已有工作区缓存可能需重新初始化；保存不保证下一轮生效，也不会自动重启。未变更字段不提交。'),
       params,
       transport: 'request',
       timeoutMs: READ_TIMEOUT,
       summary: [
-        { label: t('作用域'), value: scope },
-        { label: t('修改字段'), value: String(dirty.changedKeys.length) + t(' 个') },
-        { label: t('恢复继承'), value: String(dirty.unsetKeys.length) + t(' 个') },
-        { label: t('API 凭据变更'), value: dirty.authChanged ? t('是') : t('否') },
+        { label: '作用域', value: scope },
+        { label: '修改字段', value: msg('{0} 个项目', dirty.changedKeys.length) },
+        { label: '恢复继承', value: msg('{0} 个项目', dirty.unsetKeys.length) },
+        { label: 'API 凭据变更', value: dirty.authChanged ? msg('是') : msg('否') },
       ],
-      onDone: () => { setNotice(t('设置已保存。')); load(scope) },
+      onDone: () => { setNotice(msg('设置已保存。')); load(scope) },
     })
   }
 
@@ -979,8 +973,8 @@ function MemorySection({ active, apiUrl, request, cap, openConfirm }) {
             </button>
           </div>
         </div>
-        {error ? <div className={P + 'errbanner'} role="alert"><span>{error}</span></div> : null}
-        {notice ? <div className={P + 'notice'} role="status">{notice}</div> : null}
+        {error ? <div className={P + 'errbanner'} role="alert"><span>{renderMessage(error)}</span></div> : null}
+        {notice ? <div className={P + 'notice'} role="status">{renderMessage(notice)}</div> : null}
         {loading && !read ? <div className={P + 'muted'} role="status">{t("读取中…")}</div> : null}
         {read && draft ? (
           <>
@@ -1134,12 +1128,12 @@ function SecuritySection({ active, apiUrl, banks, request, cap, openConfirm }) {
     try {
       const res = await call({ op: 'bankConfig', apiUrl, bankId })
       const data = isRecord(res.data) ? res.data : null
-      if (!data) throw new Error(t('库配置读取结果格式不符合预期。'))
+      if (!data) throw localError('库配置读取结果格式不符合预期。')
       // 集成形状：fields[key] = { label, kind, choices, min, max, value, hasOverride, overrideValue }；
       // 兼容旧的 { config, overrides } 形状。fields 中白名单之外的键由后端保留，这里不展示。
       const hasFields = isRecord(data.fields)
       const hasLegacy = isRecord(data.config) && isRecord(data.overrides)
-      if (!hasFields && !hasLegacy) throw new Error(t('库配置读取结果格式不符合预期。'))
+      if (!hasFields && !hasLegacy) throw localError('库配置读取结果格式不符合预期。')
       const base = {}
       for (const [key, meta] of Object.entries(BANK_FIELDS)) {
         if (hasFields && isRecord(data.fields[key])) {
@@ -1164,7 +1158,7 @@ function SecuritySection({ active, apiUrl, banks, request, cap, openConfirm }) {
       setDraft(JSON.parse(JSON.stringify(base)))
     } catch (err) {
       if (isCancel(err)) return
-      setError(errText(err))
+      setError(errorMessage(err))
       setRead(null)
       setBaseline(null)
       setDraft(null)
@@ -1208,52 +1202,52 @@ function SecuritySection({ active, apiUrl, banks, request, cap, openConfirm }) {
         continue
       }
       const result = textToValue(meta.kind, cell.text, meta)
-      if (!result.ok) problems.push(t(meta.label) + t('：') + result.error)
+      if (!result.ok) problems.push(joinMessages([msg(meta.label), result.error], msg('：')))
       else updates[key] = result.value
     }
     if (problems.length > 0) {
-      setError(t('请先修正：') + problems.join('；'))
+      setError(joinMessages([msg('请先修正：'), joinMessages(problems, msg('；'))]))
       return
     }
     openConfirm({
-      title: t('保存库级配置覆盖'),
+      title: '保存库级配置覆盖',
       op: 'bankPatch',
       cost: COST_OPERATIONS.includes('bankPatch'),
       apiUrl,
       bankId,
       typedSubject: bankId,
-      riskNote: t('将按字段更新该记忆库的配置覆盖（null 表示恢复继承）。基于读取时的 revision 做乐观并发校验；若配置已被他人修改将返回 409，需要重新读取后再提交。'),
+      riskNote: msg('将按字段更新该记忆库的配置覆盖（null 表示恢复继承）。基于读取时的 revision 做乐观并发校验；若配置已被他人修改将返回 409，需要重新读取后再提交。'),
       params: { updates, revision: read.revision ?? null },
       transport: 'request',
       timeoutMs: READ_TIMEOUT,
       summary: [
         { label: 'API', value: apiUrl },
-        { label: t('记忆库'), value: bankId },
-        { label: t('变更字段'), value: changedKeys.map((key) => t(BANK_FIELDS[key].label)).join(t('、')) },
+        { label: '记忆库', value: bankId },
+        { label: '变更字段', value: joinMessages(changedKeys.map((key) => msg(BANK_FIELDS[key].label)), msg('、')) },
       ],
-      onDone: () => { setNotice(t('库级配置已保存。')); load() },
+      onDone: () => { setNotice(msg('库级配置已保存。')); load() },
     })
   }
 
   const resetAll = () => {
     openConfirm({
-      title: t('重置该库全部覆盖'),
+      title: '重置该库全部覆盖',
       op: 'bankReset',
       cost: COST_OPERATIONS.includes('bankReset'),
       apiUrl,
       bankId,
       typedSubject: bankId,
-      confirmLabel: t('确认重置'),
-      riskNote: t('将删除此库的全部配置覆盖，包括本页未展示的策略与 Memory Defense；所有字段恢复继承全局/默认设置。不删除记忆正文，但可能降低防护或改变后续行为。此操作不可撤销。'),
+      confirmLabel: '确认重置',
+      riskNote: msg('将删除此库的全部配置覆盖，包括本页未展示的策略与 Memory Defense；所有字段恢复继承全局/默认设置。不删除记忆正文，但可能降低防护或改变后续行为。此操作不可撤销。'),
       params: {},
       transport: 'request',
       timeoutMs: READ_TIMEOUT,
       summary: [
         { label: 'API', value: apiUrl },
-        { label: t('记忆库'), value: bankId },
-        { label: t('当前覆盖数'), value: String(countOverrides(read)) },
+        { label: '记忆库', value: bankId },
+        { label: '当前覆盖数', value: String(countOverrides(read)) },
       ],
-      onDone: () => { setNotice(t('该库的全部覆盖已重置。')); load() },
+      onDone: () => { setNotice(msg('该库的全部覆盖已重置。')); load() },
     })
   }
 
@@ -1272,8 +1266,8 @@ function SecuritySection({ active, apiUrl, banks, request, cap, openConfirm }) {
         </div>
       </div>
       <BankPicker banks={banks} value={bankId} onChange={(next) => { setBankId(next); setNotice(null) }} />
-      {error ? <div className={P + 'errbanner'} role="alert"><span>{error}</span></div> : null}
-      {notice ? <div className={P + 'notice'} role="status">{notice}</div> : null}
+      {error ? <div className={P + 'errbanner'} role="alert"><span>{renderMessage(error)}</span></div> : null}
+      {notice ? <div className={P + 'notice'} role="status">{renderMessage(notice)}</div> : null}
       {loading && !read ? <div className={P + 'muted'} role="status">{t("读取中…")}</div> : null}
       {!bankId ? <div className={P + 'muted'}>{t("请先选择记忆库。")}</div> : null}
       {read && draft ? (
@@ -1365,27 +1359,27 @@ function ModelsSection({ active, apiUrl, banks, request, cap, features, openConf
   const dryRunCap = cap('dryRun')
   const llmCap = cap('llmTest')
   const healthFeature = features && features.bank_llm_health === true
-  const healthReason = !features ? t('特性未知：请先在「诊断」分类成功加载诊断信息')
+  const healthReason = !features ? t('特性未知：请前往「概览」点击「刷新诊断」')
     : healthFeature ? null : t('服务端未启用 bank_llm_health 特性')
 
   const runPreview = () => {
     const params = { operation: pvOperation }
     if (pvStrategy.trim()) params.strategy = pvStrategy.trim()
     openConfirm({
-      title: t('预览提示词'),
+      title: '预览提示词',
       op: 'promptPreview',
       cost: COST_OPERATIONS.includes('promptPreview'),
       apiUrl,
       bankId,
       typedSubject: bankId,
-      riskNote: t('读取该操作当前生效的提示词组成（不调用 LLM、不产生费用）。'),
+      riskNote: msg('读取该操作当前生效的提示词组成（不调用 LLM、不产生费用）。'),
       params,
       transport: 'request',
       timeoutMs: READ_TIMEOUT,
       summary: [
         { label: 'API', value: apiUrl },
-        { label: t('记忆库'), value: bankId },
-        { label: t('操作'), value: pvOperation },
+        { label: '记忆库', value: bankId },
+        { label: '操作', value: pvOperation },
       ],
       onDone: (res) => { setPvResult(res && isRecord(res.data) ? res.data : null) },
     })
@@ -1393,7 +1387,7 @@ function ModelsSection({ active, apiUrl, banks, request, cap, features, openConf
 
   const runDryRun = () => {
     if (!drContent.trim()) {
-      setDrError(t('候选文本不能为空。'))
+      setDrError(msg('候选文本不能为空。'))
       return
     }
     const overrides = {}
@@ -1402,11 +1396,11 @@ function ModelsSection({ active, apiUrl, banks, request, cap, features, openConf
       if (!cell.set) continue
       const meta = DRYRUN_FIELDS[key]
       const result = textToValue(meta.kind, cell.text, meta)
-      if (!result.ok) problems.push(t(meta.label) + t('：') + result.error)
+      if (!result.ok) problems.push(joinMessages([msg(meta.label), result.error], msg('：')))
       else overrides[key] = result.value
     }
     if (problems.length > 0) {
-      setDrError(t('请先修正：') + problems.join('；'))
+      setDrError(joinMessages([msg('请先修正：'), joinMessages(problems, msg('；'))]))
       return
     }
     setDrError(null)
@@ -1415,21 +1409,21 @@ function ModelsSection({ active, apiUrl, banks, request, cap, features, openConf
     if (drStrategy.trim()) params.strategy = drStrategy.trim()
     if (Object.keys(overrides).length > 0) params.overrides = overrides
     openConfirm({
-      title: t('干跑提取（调用 LLM）'),
+      title: '干跑提取（调用 LLM）',
       op: 'dryRun',
       cost: COST_OPERATIONS.includes('dryRun'),
       apiUrl,
       bankId,
       typedSubject: bankId,
-      riskNote: t('将用候选文本调用一次真实 LLM 提取（不写入记忆库），会产生 LLM 调用费用。'),
+      riskNote: msg('将用候选文本调用一次真实 LLM 提取（不写入记忆库），会产生 LLM 调用费用。'),
       params,
       transport: 'request',
       timeoutMs: SLOW_TIMEOUT,
       summary: [
         { label: 'API', value: apiUrl },
-        { label: t('记忆库'), value: bankId },
-        { label: t('文本长度'), value: tf('{0} 个字符', [drContent.length]) },
-        { label: t('候选字段覆盖'), value: String(Object.keys(overrides).length) + t(' 个') },
+        { label: '记忆库', value: bankId },
+        { label: '文本长度', value: msg('{0} 个字符', drContent.length) },
+        { label: '候选字段覆盖', value: msg('{0} 个项目', Object.keys(overrides).length) },
       ],
       onDone: (res) => { setDrResult(res && isRecord(res.data) ? res.data : null) },
     })
@@ -1437,19 +1431,19 @@ function ModelsSection({ active, apiUrl, banks, request, cap, features, openConf
 
   const runHealth = () => {
     openConfirm({
-      title: t('LLM 连通性检测'),
+      title: 'LLM 连通性检测',
       op: 'llmTest',
       cost: COST_OPERATIONS.includes('llmTest'),
       apiUrl,
       bankId,
       typedSubject: bankId,
-      riskNote: t('将对 retain / consolidation / reflect 三个操作各发起一次真实 LLM 探测调用，会产生少量 LLM 调用费用。结果只包含状态，不暴露 provider/模型/端点。'),
+      riskNote: msg('将对 retain / consolidation / reflect 三个操作各发起一次真实 LLM 探测调用，会产生少量 LLM 调用费用。结果只包含状态，不暴露 provider/模型/端点。'),
       params: {},
       transport: 'request',
       timeoutMs: SLOW_TIMEOUT,
       summary: [
         { label: 'API', value: apiUrl },
-        { label: t('记忆库'), value: bankId },
+        { label: '记忆库', value: bankId },
       ],
       onDone: (res) => { setLhResult(res && isRecord(res.data) ? res.data : null) },
     })
@@ -1507,7 +1501,7 @@ function ModelsSection({ active, apiUrl, banks, request, cap, features, openConf
               </div>
             )) : <div className={P + 'muted'}>{t("响应中没有 messages。")}</div>}
             {Array.isArray(pvResult.run_settings) && pvResult.run_settings.length > 0 ? (
-              <table className={P + 'table'}>
+              <div className={P + 'tablescroll'} role="region" aria-label={t('运行设置')} tabIndex={0}><table className={P + 'table'}>
                 <thead><tr><th>{t("运行设置")}</th><th>{t("生效值")}</th><th>{t("类型")}</th><th>{t("可覆盖")}</th></tr></thead>
                 <tbody>
                   {pvResult.run_settings.map((setting, index) => (
@@ -1519,7 +1513,7 @@ function ModelsSection({ active, apiUrl, banks, request, cap, features, openConf
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             ) : null}
             <div className={P + 'hint'}>
               {t("响应 schema：")}{isRecord(pvResult.response_schema) ? t('存在（') + Object.keys(pvResult.response_schema).length + t(' 个顶层键）') : t('无')}
@@ -1565,7 +1559,7 @@ function ModelsSection({ active, apiUrl, banks, request, cap, features, openConf
             </div>
           )
         })}
-        {drError ? <div className={P + 'errbanner'} role="alert"><span>{drError}</span></div> : null}
+        {drError ? <div className={P + 'errbanner'} role="alert"><span>{renderMessage(drError)}</span></div> : null}
         {drResult ? (
           <div className={P + 'control'}>
             {isRecord(drResult.usage) ? (
@@ -1602,7 +1596,7 @@ function ModelsSection({ active, apiUrl, banks, request, cap, features, openConf
         </div>
         {healthReason ? <div className={P + 'muted'}>{healthReason}{t("，检测不可用。")}</div> : null}
         {lhResult && Array.isArray(lhResult.operations) ? (
-          <table className={P + 'table'}>
+          <div className={P + 'tablescroll'} role="region" aria-label={t('LLM 连通性检测')} tabIndex={0}><table className={P + 'table'}>
             <thead><tr><th>{t("操作")}</th><th>{t("结果")}</th><th>{t("状态")}</th><th>{t("延迟")}</th></tr></thead>
             <tbody>
               {lhResult.operations.map((entry, index) => (
@@ -1614,7 +1608,7 @@ function ModelsSection({ active, apiUrl, banks, request, cap, features, openConf
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         ) : null}
       </div>
     </>
@@ -1673,7 +1667,7 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
       setAliases({ loading: false, error: null, list: Array.isArray(data.aliases) ? data.aliases : [] })
     } catch (err) {
       if (isCancel(err)) return
-      setAliases((prev) => ({ ...prev, loading: false, error: errText(err) }))
+      setAliases((prev) => ({ ...prev, loading: false, error: errorMessage(err) }))
     }
   }, [call, apiUrl, bankId])
 
@@ -1707,7 +1701,7 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
         } catch (err) {
           if (isCancel(err)) continue
           setTracked((prev) => prev.map((item) => item.id === op.id
-            ? { ...item, pollError: t('状态暂时未知：') + errText(err) + t('（继续轮询，不自动重做）') }
+            ? { ...item, pollError: joinMessages([msg('状态暂时未知：'), errorMessage(err), msg('（继续轮询，不自动重做）')]) }
             : item))
         }
       }
@@ -1723,7 +1717,7 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
 
   const aliasAction = (action, alias, primary) => {
     const opName = action === 'add' ? 'aliasAdd' : action === 'primary' ? 'aliasPrimary' : 'aliasRemove'
-    const titles = { add: t('添加别名'), primary: primary ? t('设为主显别名') : t('取消主显别名'), remove: t('移除别名') }
+    const titles = { add: '添加别名', primary: primary ? '设为主显别名' : '取消主显别名', remove: '移除别名' }
     const params = action === 'add' ? { alias, primary } : action === 'primary' ? { alias, primary } : { alias }
     openConfirm({
       title: titles[action],
@@ -1732,14 +1726,14 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
       apiUrl,
       bankId,
       typedSubject: bankId,
-      riskNote: action === 'remove' ? t('将移除该别名；引用旧别名的请求将不再路由到该库。') : t('将更新该记忆库的别名路由。'),
+      riskNote: action === 'remove' ? msg('将移除该别名；引用旧别名的请求将不再路由到该库。') : msg('将更新该记忆库的别名路由。'),
       params,
       transport: 'request',
       timeoutMs: READ_TIMEOUT,
       summary: [
         { label: 'API', value: apiUrl },
-        { label: t('记忆库'), value: bankId },
-        { label: t('别名'), value: alias },
+        { label: '记忆库', value: bankId },
+        { label: '别名', value: alias },
       ],
       onDone: () => { setNewAlias(''); setNewPrimary(false); loadAliases() },
     })
@@ -1754,23 +1748,23 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
 
   const submitExport = () => {
     openConfirm({
-      title: t('导出记忆库（异步）'),
+      title: '导出记忆库（异步）',
       op: 'transferExport',
       cost: COST_OPERATIONS.includes('transferExport'),
       apiUrl,
       bankId,
       typedSubject: bankId,
-      riskNote: t('将提交一次异步导出，产出 ZIP 归档。202 仅代表已受理：任务完成后才能下载。嵌入向量与内部 ID 不会随归档导出。'),
+      riskNote: msg('将提交一次异步导出，产出 ZIP 归档。202 仅代表已受理：任务完成后才能下载。嵌入向量与内部 ID 不会随归档导出。'),
       params: { includeData: exIncludeData, includeBankConfig: exIncludeConfig, includeHistory: exIncludeHistory },
       transport: 'request',
       timeoutMs: SLOW_TIMEOUT,
       summary: [
         { label: 'API', value: apiUrl },
-        { label: t('记忆库'), value: bankId },
+        { label: '记忆库', value: bankId },
       ],
       onDone: (res) => {
         const id = submittedOperationId(res)
-        if (id) addTracked('export', id, t('导出'))
+        if (id) addTracked('export', id, msg('导出'))
       },
     })
   }
@@ -1781,11 +1775,11 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
     setFileInfo(null)
     if (!file) return
     if (file.size > UPLOAD_LIMIT) {
-      setImportError(tf('文件超过 {0} 上传上限。', [fmtBytes(UPLOAD_LIMIT)]))
+      setImportError(msg('文件超过 {0} 上传上限。', fmtBytes(UPLOAD_LIMIT)))
       return
     }
     if (file.size < 4) {
-      setImportError(t('文件过小，不是有效的 ZIP 归档。'))
+      setImportError(msg('文件过小，不是有效的 ZIP 归档。'))
       return
     }
     try {
@@ -1793,11 +1787,11 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
       const isZip = head[0] === 0x50 && head[1] === 0x4b
         && ((head[2] === 0x03 && head[3] === 0x04) || (head[2] === 0x05 && head[3] === 0x06))
       if (!isZip) {
-        setImportError(t('文件不是 ZIP 归档（缺少 PK 文件头）。'))
+        setImportError(msg('文件不是 ZIP 归档（缺少 PK 文件头）。'))
         return
       }
       if (typeof crypto === 'undefined' || !crypto.subtle) {
-        setImportError(t('当前环境无法计算 SHA-256 指纹（需要安全上下文），无法上传。'))
+        setImportError(msg('当前环境无法计算 SHA-256 指纹（需要安全上下文），无法上传。'))
         return
       }
       setHashing(true)
@@ -1806,7 +1800,7 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
       const sha256 = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('')
       setFileInfo({ file, size: file.size, sha256 })
     } catch (err) {
-      setImportError(t('读取文件失败：') + errText(err))
+      setImportError(joinMessages([msg('读取文件失败：'), errorMessage(err)]))
     } finally {
       setHashing(false)
     }
@@ -1814,11 +1808,11 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
 
   const submitImport = () => {
     if (!fileInfo) {
-      setImportError(t('请先选择有效的 ZIP 归档。'))
+      setImportError(msg('请先选择有效的 ZIP 归档。'))
       return
     }
     if (imMode === 'restore' && !imTarget.trim()) {
-      setImportError(t('restore 模式必须填写目标记忆库 ID。'))
+      setImportError(msg('restore 模式必须填写目标记忆库 ID。'))
       return
     }
     setImportError(null)
@@ -1836,27 +1830,27 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
       params.documentConflict = imConflict
     }
     openConfirm({
-      title: t('导入 ZIP 归档（异步）'),
+      title: '导入 ZIP 归档（异步）',
       op: 'transferImport',
       cost: COST_OPERATIONS.includes('transferImport'),
       apiUrl,
       bankId,
       typedSubject: bankId,
-      riskNote: t('将上传归档并提交异步导入。事实会以目标库的嵌入模型重新嵌入并重新解析实体；不调用 LLM 提取、不虚构新事实。202 仅代表已受理。文件大小与 SHA-256 指纹已绑定进确认令牌。'),
+      riskNote: msg('将上传归档并提交异步导入。事实会以目标库的嵌入模型重新嵌入并重新解析实体；不调用 LLM 提取、不虚构新事实。202 仅代表已受理。文件大小与 SHA-256 指纹已绑定进确认令牌。'),
       params,
       transport: 'upload',
       file: fileInfo.file,
       timeoutMs: SLOW_TIMEOUT,
       summary: [
         { label: 'API', value: apiUrl },
-        { label: t('任务所属库'), value: bankId },
-        { label: t('文件'), value: fileInfo.file.name + ' (' + fmtBytes(fileInfo.size) + ')' },
+        { label: '任务所属库', value: bankId },
+        { label: '文件', value: fileInfo.file.name + ' (' + fmtBytes(fileInfo.size) + ')' },
         { label: 'SHA-256', value: fileInfo.sha256.slice(0, 16) + '…' },
-        { label: t('模式'), value: imMode === 'restore' ? 'restore → ' + imTarget.trim() : t('merge（冲突：') + imConflict + '）' },
+        { label: '模式', value: imMode === 'restore' ? 'restore → ' + imTarget.trim() : msg('merge（冲突：{0}）', imConflict) },
       ],
       onDone: (res) => {
         const id = submittedOperationId(res)
-        if (id) addTracked('import', id, t('导入'))
+        if (id) addTracked('import', id, msg('导入'))
         setFileInfo(null)
       },
     })
@@ -1864,23 +1858,25 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
 
   const submitClone = () => {
     if (!clTarget.trim()) {
-      setCloneError(t('目标记忆库 ID 不能为空。'))
+      setCloneError(msg('目标记忆库 ID 不能为空。'))
       return
     }
     if (clTarget.trim() === bankId) {
-      setCloneError(t('目标记忆库 ID 不能与源库相同。'))
+      setCloneError(msg('目标记忆库 ID 不能与源库相同。'))
       return
     }
     setCloneError(null)
     openConfirm({
-      title: t('克隆记忆库（异步）'),
+      title: '克隆记忆库（异步）',
       op: 'clone',
       cost: COST_OPERATIONS.includes('clone'),
       apiUrl,
       bankId,
       typedSubject: bankId,
-      riskNote: t('将把该库复制为一个新库（不重新提取、不调用 LLM，事实重新嵌入并重新解析实体）。')
-        + (clIncludeConfig ? t('注意：随配置一并复制的 webhook 会指向源库的 webhook 端点。') : ''),
+      riskNote: joinMessages([
+        msg('将把该库复制为一个新库（不重新提取、不调用 LLM，事实重新嵌入并重新解析实体）。'),
+        clIncludeConfig ? msg('注意：随配置一并复制的 webhook 会指向源库的 webhook 端点。') : '',
+      ]),
       params: {
         targetBankId: clTarget.trim(),
         includeData: clIncludeData,
@@ -1891,33 +1887,33 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
       timeoutMs: SLOW_TIMEOUT,
       summary: [
         { label: 'API', value: apiUrl },
-        { label: t('源库'), value: bankId },
-        { label: t('目标库'), value: clTarget.trim() },
+        { label: '源库', value: bankId },
+        { label: '目标库', value: clTarget.trim() },
       ],
       onDone: (res) => {
         const id = submittedOperationId(res)
-        if (id) addTracked('clone', id, tf('克隆到 {0}', [clTarget.trim()]))
+        if (id) addTracked('clone', id, msg('克隆到 {0}', clTarget.trim()))
       },
     })
   }
 
   const downloadExport = (op) => {
     openConfirm({
-      title: t('下载导出归档'),
+      title: '下载导出归档',
       op: 'transferDownload',
       cost: COST_OPERATIONS.includes('transferDownload'),
       apiUrl,
       bankId: op.bankId,
       typedSubject: op.bankId,
-      riskNote: t('将通过同源桥接下载该导出任务产出的 ZIP 归档（上限 ') + fmtBytes(DOWNLOAD_LIMIT) + t('）；上游下载地址与凭据不会暴露到页面。'),
+      riskNote: msg('将通过同源桥接下载该导出任务产出的 ZIP 归档（上限 {0}）；上游下载地址与凭据不会暴露到页面。', fmtBytes(DOWNLOAD_LIMIT)),
       params: { operationId: op.id },
       transport: 'download',
       timeoutMs: DOWNLOAD_TIMEOUT,
-      confirmLabel: t('确认下载'),
+      confirmLabel: '确认下载',
       summary: [
         { label: 'API', value: apiUrl },
-        { label: t('记忆库'), value: op.bankId },
-        { label: t('任务 ID'), value: op.id },
+        { label: '记忆库', value: op.bankId },
+        { label: '任务 ID', value: op.id },
       ],
       onDone: () => undefined,
     })
@@ -1925,20 +1921,20 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
 
   const cancelTracked = (op) => {
     openConfirm({
-      title: t('取消异步任务'),
+      title: '取消异步任务',
       op: 'operationCancel',
       cost: COST_OPERATIONS.includes('operationCancel'),
       apiUrl,
       bankId: op.bankId,
       typedSubject: op.bankId,
-      riskNote: t('将请求取消该异步任务；已开始执行的部分无法回滚。'),
+      riskNote: msg('将请求取消该异步任务；已开始执行的部分无法回滚。'),
       params: { operationId: op.id },
       transport: 'request',
       timeoutMs: READ_TIMEOUT,
       summary: [
         { label: 'API', value: apiUrl },
-        { label: t('记忆库'), value: op.bankId },
-        { label: t('任务 ID'), value: op.id },
+        { label: '记忆库', value: op.bankId },
+        { label: '任务 ID', value: op.id },
       ],
       onDone: () => undefined,
     })
@@ -1972,10 +1968,10 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
             {aliases.loading ? t('读取中…') : t('刷新别名')}
           </button>
         </div>
-        {aliases.error ? <div className={P + 'errbanner'} role="alert"><span>{t("别名读取失败：")}{aliases.error}</span></div> : null}
+        {aliases.error ? <div className={P + 'errbanner'} role="alert"><span>{t("别名读取失败：")}{renderMessage(aliases.error)}</span></div> : null}
         {aliases.list ? (
           aliases.list.length === 0 ? <div className={P + 'muted'}>{t("该库暂无别名。")}</div> : (
-            <table className={P + 'table'}>
+            <div className={P + 'tablescroll'} role="region" aria-label={t('别名')} tabIndex={0}><table className={P + 'table'}>
               <thead><tr><th>{t("别名")}</th><th>{t("主显")}</th><th>{t("操作")}</th></tr></thead>
               <tbody>
                 {aliases.list.map((entry, index) => {
@@ -2003,7 +1999,7 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
                   )
                 })}
               </tbody>
-            </table>
+            </table></div>
           )
         ) : (!aliases.loading && !aliases.error ? <div className={P + 'muted'}>{t("选择记忆库后自动读取别名。")}</div> : null)}
         <div className={P + 'field'}>
@@ -2022,7 +2018,7 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
                 onClick={submitAlias}>{t("添加…")}</button>
             </div>
             <div className={P + 'hint'}>{t("≤192 字节（UTF-8），不含控制字符与斜杠，不能是路径片段。")}</div>
-            {aliasError ? <div className={P + 'errbanner'} role="alert"><span>{aliasError}</span></div> : null}
+            {aliasError ? <div className={P + 'errbanner'} role="alert"><span>{renderMessage(aliasError)}</span></div> : null}
           </div>
         </div>
       </div>
@@ -2114,7 +2110,7 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
             {tf("已就绪：{0}（{1}），SHA-256 {2}…", [fileInfo.file.name, fmtBytes(fileInfo.size), fileInfo.sha256.slice(0, 16)])}
           </div>
         ) : null}
-        {importError ? <div className={P + 'errbanner'} role="alert"><span>{importError}</span></div> : null}
+        {importError ? <div className={P + 'errbanner'} role="alert"><span>{renderMessage(importError)}</span></div> : null}
       </div>
 
       <div className={P + 'card'}>
@@ -2142,7 +2138,7 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
             <span>{t("包含历史")}</span>
           </label>
         </div>
-        {cloneError ? <div className={P + 'errbanner'} role="alert"><span>{cloneError}</span></div> : null}
+        {cloneError ? <div className={P + 'errbanner'} role="alert"><span>{renderMessage(cloneError)}</span></div> : null}
       </div>
 
       <div className={P + 'card'}>
@@ -2154,14 +2150,14 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
             {tracked.map((op) => (
               <div key={op.id} className={P + 'block'}>
                 <div className={P + 'actions'}>
-                  <MgmtPill tone="mute">{op.label}</MgmtPill>
+                  <MgmtPill tone="mute">{renderMessage(op.label)}</MgmtPill>
                   <OpPill status={op.status} />
                   <span className={P + 'mono'} title={op.id}>{shortId(op.id)}</span>
                   <span className={P + 'muted'}>{t("库：")}{op.bankId}</span>
                 </div>
                 <OpProgress progress={op.progress} />
                 {op.error ? <div className={P + 'errbanner'} role="alert"><span>{op.error}</span></div> : null}
-                {op.pollError ? <div className={P + 'risk'}>{op.pollError}</div> : null}
+                {op.pollError ? <div className={P + 'risk'}>{renderMessage(op.pollError)}</div> : null}
                 <div className={P + 'rowactions'}>
                   {op.kind === 'export' && op.status === 'completed' ? (
                     <button type="button" className={P + 'btn ' + P + 'btnprimary'} disabled={!downloadCap.ok}
@@ -2195,7 +2191,6 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
  * { category, apiUrl, banks, request, upload, download, onChanged }。
  */
 export default function ManagementPanel(props) {
-  ensureMgmtStyles()
   const { category, apiUrl, banks, request, upload, download, onChanged } = props
   const bankList = Array.isArray(banks) ? banks : []
 
@@ -2209,7 +2204,7 @@ export default function ManagementPanel(props) {
       setDiag({ loading: false, error: null, data: isRecord(res.data) ? res.data : null })
     } catch (err) {
       if (isCancel(err)) return
-      setDiag((prev) => ({ ...prev, loading: false, error: errText(err) }))
+      setDiag((prev) => ({ ...prev, loading: false, error: errorMessage(err) }))
     }
   }, [diagCall, apiUrl])
   useEffect(() => {
@@ -2221,7 +2216,7 @@ export default function ManagementPanel(props) {
   const features = diag.data && isRecord(diag.data.features) ? diag.data.features : null
   /** 能力未知一律禁用动作。 */
   const cap = useCallback((op) => {
-    if (!diagOps) return { ok: false, reason: t('能力未知：请先在「诊断」分类成功加载诊断信息') }
+    if (!diagOps) return { ok: false, reason: t('能力未知：请前往「概览」点击「刷新诊断」') }
     const entry = diagOps[op]
     if (!isRecord(entry) || entry.enabled !== true) {
       const reason = isRecord(entry) && typeof entry.reason === 'string' && entry.reason
@@ -2253,12 +2248,12 @@ export default function ManagementPanel(props) {
 
   const executeConfirmed = useCallback(async (spec, setPhase) => {
     if (spec.apiUrl !== apiUrlRef.current) {
-      throw new Error(t('API 目标已变更，本次确认已作废，请重新发起操作。'))
+      throw localError('API 目标已变更，本次确认已作废，请重新发起操作。')
     }
     const controller = new AbortController()
     execCtrlsRef.current.add(controller)
     try {
-      setPhase(t('正在请求确认令牌…'))
+      setPhase('正在请求确认令牌…')
       const prepInput = { op: 'prepare', apiUrl: spec.apiUrl, params: {
         action: spec.op,
         parameters: spec.params || {},
@@ -2269,12 +2264,12 @@ export default function ManagementPanel(props) {
       if (spec.cost === true) prepInput.params.acceptCost = true
       const prep = await request(prepInput, { signal: controller.signal, timeoutMs: READ_TIMEOUT })
       if (!isRecord(prep) || (typeof prep.apiUrl === 'string' && prep.apiUrl !== spec.apiUrl)) {
-        throw new Error(t('确认令牌响应与目标不一致，操作已中止。'))
+        throw localError('确认令牌响应与目标不一致，操作已中止。')
       }
       const token = isRecord(prep.data) && typeof prep.data.confirmationToken === 'string'
         && prep.data.confirmationToken.length > 0 ? prep.data.confirmationToken : null
-      if (!token) throw new Error(t('宿主未返回有效的确认令牌，操作未执行。'))
-      setPhase(spec.transport === 'download' ? t('正在下载…') : spec.transport === 'upload' ? t('正在上传…') : t('正在执行…'))
+      if (!token) throw localError('宿主未返回有效的确认令牌，操作未执行。')
+      setPhase(spec.transport === 'download' ? '正在下载…' : spec.transport === 'upload' ? '正在上传…' : '正在执行…')
       const input = { op: spec.op, apiUrl: spec.apiUrl, params: spec.params || {}, confirmationToken: token }
       if (spec.bankId) input.bankId = spec.bankId
       const options = { signal: controller.signal, timeoutMs: spec.timeoutMs || READ_TIMEOUT }
@@ -2308,6 +2303,7 @@ export default function ManagementPanel(props) {
 
   return (
     <div className={P + 'root'}>
+      <style data-plugin-css="hindsight-management">{CSS}</style>
       <section className={P + 'section'} hidden={category !== 'overview'} aria-label={t("诊断与任务队列")}>
         <OverviewSection {...common} active={category === 'overview'} diag={diag} reloadDiag={loadDiag} />
       </section>

@@ -84,7 +84,7 @@ A settings dashboard for Hindsight in DeepSeek Harness—not a memory engine.
 ## 快速开始
 
 1. **准备服务**：按 [Hindsight 官方文档](https://hindsight.vectorize.io/) 自行部署可连接的 API；如需用本页的本机启动按钮，自行安装 `hindsight-api` 可执行文件。本插件不安装或部署服务与模型。
-2. **安装两个职责不同的 DSH 包**：官方 `@vectorize-io/hindsight-coding-agents` 提供 `hindsight_*` 工具和 MCP server；`dsh-hindsight-gui` 提供设置界面。只需要记忆功能时，GUI 并非官方集成的必需依赖。
+2. **安装两个职责不同的 DSH 包**：官方 `@vectorize-io/hindsight-coding-agents` 在 DSH 中注册原生 `hindsight_*` 工具，不需要另外配置 MCP；`dsh-hindsight-gui` 提供设置界面。只需要记忆功能时，GUI 并非官方集成的必需依赖。
 
 ```console
 dsh plugin --profile web add @vectorize-io/hindsight-coding-agents
@@ -94,6 +94,8 @@ dsh plugin --profile web add dsh-hindsight-gui
 这里的 `web` **仅为示例 Profile**。请先核对实际目标与 CLI 入口；Desktop 应使用目标桌面壳提供的 **DSH Desktop CLI**，而不是用普通独立公共/Core CLI 管理其 Profile。安装不等于启用：核对 bundle 列表，按目标部署方式重新加载或重启 Host 与 Client；不要在 Profile 里裸跑 npm/pnpm。
 
 3. **打开侧边栏 Hindsight 页面**：填写 Hindsight **API 地址**（例如 `http://127.0.0.1:8888`）；Control Plane 是可选的管理界面（默认 `http://127.0.0.1:9999`）。保存后查看健康状态和 bank 列表。安装目标、服务版本与可用功能须以你的实际环境核实。
+
+**界面语言**：默认跟随 DSH。要只切换本页，在页头选「中文」或「English」；原有偏好仍然有效，选「跟随宿主语言」即可恢复。提示、确认和内置启动预览随语言更新，不丢失草稿或已填的确认信息。记忆库名称、ID 和未识别的服务诊断保留原文。
 
 ## 管理功能
 
@@ -114,6 +116,8 @@ dsh plugin --profile web add dsh-hindsight-gui
 - **凭据和数据边界**：凭据不会在预览中回传明文，但配置文件不是加密保险箱；显式清除本页 Key 也不保证继承环境中的 Key 消失。按 bank 脱敏不能替第三方清理原始日志或历史备份。保存采用键白名单、revision 冲突检查和逐文件原子写入；两个文件**不是一个事务**。
 
 ## 测试与兼容性
+
+兼容 DSH `0.2.2` 线（从 `0.2.2-rc.3` 起，含 `0.2.2-rc.5`）及 `0.2.3` 线（从 `0.2.3-alpha.4` 起）。如果使用后者，Node.js 需为 24.22.3 或更高的 24.x，或 26.13.1 及以上。无需开启插件版本豁免。
 
 项目包含 Host / Client 离线回归与前后端契约测试，覆盖向量参数映射、凭据投影、修订冲突、草稿保护和进程归属。界面的浅色／深色、窄屏与键盘操作使用真实 React 组件和模拟 HTTP 数据进行隔离验证。
 

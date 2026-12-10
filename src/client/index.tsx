@@ -20,13 +20,15 @@
  * required for the API (no `Access-Control-Allow-Origin`), and it keeps the
  * config write inside one audited place with a whitelist and an atomic save.
  *
- * Saving harness-side keys takes effect on the next turn. Server-side keys
- * (models, audit log, provider overrides) shape the SERVER process environment
- * and apply on the next start/restart — the page says so and offers the button.
+ * A save does not restart DSH or Hindsight. A cached workspace may need DSH
+ * reinitialization; server-side values shape the next managed start/restart.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { t, tf, LOCALES, setLocale, useLocale } from './i18n'
+import {
+  t, tf, FOLLOW_HOST, LOCALES, followHostLocale, setLocale, useLocale,
+  message as msg, joinMessages, renderMessage, localError, errorMessage,
+} from './i18n'
 import ManagementPanel from './ManagementPanel'
 import { MANAGEMENT_URL, UPLOAD_URL, READ_OPERATIONS, DOWNLOAD_LIMIT } from '../../lib/management-contracts.js'
 
@@ -92,10 +94,10 @@ function hasSimpleRedactRule(rules) {
 }
 
 function defenseEnabled(payload) {
-  if (!('memoryDefense' in payload)) throw new Error(t('防护策略响应缺少 memoryDefense，状态未知。'))
+  if (!('memoryDefense' in payload)) throw localError('防护策略响应缺少 memoryDefense，状态未知。')
   const policy = payload.memoryDefense
   if (policy !== null && (typeof policy !== 'object' || Array.isArray(policy) || !Array.isArray(policy.rules ?? []))) {
-    throw new Error(t('防护策略响应格式无效，状态未知。'))
+    throw localError('防护策略响应格式无效，状态未知。')
   }
   return policy?.enabled === true && hasSimpleRedactRule(policy.rules)
 }
@@ -132,7 +134,7 @@ const CSS = [
   '.' + PREFIX + 'input,.' + PREFIX + 'select{box-sizing:border-box;width:100%;height:36px;padding:0 11px;',
   'border-radius:8px;border:.5px solid var(--dsw-alias-border-l2,rgba(0,0,0,.18));',
   'background-color:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-base,#fff));color:var(--dsw-alias-label-primary,inherit);',
-  'font:inherit;font-size:13px;color-scheme:light dark;}',
+  'font:inherit;font-size:13px;color-scheme:inherit;}',
   '.' + PREFIX + 'select option,.' + PREFIX + 'select optgroup{background-color:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#1a1a1a);}',
   '.' + PREFIX + 'input:focus,.' + PREFIX + 'select:focus{outline:2px solid var(--dsw-alias-brand-primary,#3b82f6);outline-offset:1px;}',
   '.' + PREFIX + 'check{display:flex;align-items:flex-start;gap:8px;cursor:pointer;}',
@@ -144,9 +146,9 @@ const CSS = [
   'font-size:13px;cursor:pointer;text-decoration:none;white-space:nowrap;}',
   '.' + PREFIX + 'btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-active,rgba(0,0,0,.09));}',
   '.' + PREFIX + 'btn:disabled{opacity:.5;cursor:default;}',
-  '.' + PREFIX + 'btnprimary{background:var(--dsw-alias-brand-primary,#3b82f6);border-color:transparent;',
-  'color:#fff;}',
-  '.' + PREFIX + 'btnprimary:hover:not(:disabled){background:var(--dsw-alias-brand-primary-hover,#2563eb);}',
+  '.' + PREFIX + 'btnprimary{background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary,#3b82f6));border-color:transparent;',
+  'color:var(--dsw-alias-label-primary-foreground,#fff);}',
+  '.' + PREFIX + 'btnprimary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover,#2563eb);}',
   /* ---- status pills and rows -------------------------------------------- */
   '.' + PREFIX + 'pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;',
   'padding:2px 10px;border-radius:999px;border:.5px solid transparent;white-space:nowrap;}',
@@ -173,7 +175,7 @@ const CSS = [
   '.' + PREFIX + 'err{color:#b91c1c;}',
   '.' + PREFIX + 'good{color:#15803d;}',
   '.' + PREFIX + 'actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}',
-  '.' + PREFIX + 'notice{color:var(--dsw-alias-state-ok-primary,#15803d);font-size:12.5px;}',
+  '.' + PREFIX + 'notice{color:var(--dsw-alias-state-success-primary,#15803d);font-size:12.5px;}',
   '.' + PREFIX + 'details{border:.5px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));border-radius:10px;',
   'padding:11px 16px;font-size:12.5px;}',
   '.' + PREFIX + 'summary{cursor:pointer;color:var(--dsw-alias-label-secondary,#555);}',
@@ -219,8 +221,8 @@ const CSS = [
   'body[data-ds-dark-theme] .' + PREFIX + 'card{border-color:var(--dsw-alias-border-l3,rgba(255,255,255,.12));background-color:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.02));}',
   'body[data-ds-dark-theme] .' + PREFIX + 'input,body[data-ds-dark-theme] .' + PREFIX + 'select{color-scheme:dark;background-color:var(--dsw-alias-bg-layer-2,#212123);color:var(--dsw-alias-label-primary,#f9fafb);border-color:var(--dsw-alias-border-l3,rgba(255,255,255,.18));}',
   'body[data-ds-dark-theme] .' + PREFIX + 'select option,body[data-ds-dark-theme] .' + PREFIX + 'select optgroup{background-color:var(--dsw-alias-bg-layer-2,#212123);color:var(--dsw-alias-label-primary,#f9fafb);}',
-  'body[data-ds-dark-theme] .' + PREFIX + 'btn{border-color:var(--dsw-alias-border-l3,rgba(255,255,255,.14));background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.06));}',
-  'body[data-ds-dark-theme] .' + PREFIX + 'btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-active,rgba(255,255,255,.12));}',
+  'body[data-ds-dark-theme] .' + PREFIX + 'btn:not(.' + PREFIX + 'btnprimary){border-color:var(--dsw-alias-border-l3,rgba(255,255,255,.14));background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.06));}',
+  'body[data-ds-dark-theme] .' + PREFIX + 'btn:not(.' + PREFIX + 'btnprimary):hover:not(:disabled){background:var(--dsw-alias-interactive-bg-active,rgba(255,255,255,.12));}',
   'body[data-ds-dark-theme] .' + PREFIX + 'item{border-bottom-color:var(--dsw-alias-border-l3,rgba(255,255,255,.07));}',
   'body[data-ds-dark-theme] .' + PREFIX + 'details{border-color:var(--dsw-alias-border-l3,rgba(255,255,255,.12));}',
   'body[data-ds-dark-theme] .' + PREFIX + 'ok{color:#4ade80;background:rgba(74,222,128,.10);border-color:rgba(74,222,128,.3);}',
@@ -231,17 +233,6 @@ const CSS = [
   'body[data-ds-dark-theme] .' + PREFIX + 'err{color:#fca5a5;}',
   'body[data-ds-dark-theme] .' + PREFIX + 'good{color:#4ade80;}',
 ].join('')
-
-/** Install this plugin's stylesheet once per document. */
-function ensureStyles() {
-  if (typeof document === 'undefined') return
-  if (document.querySelector('style[data-plugin-css="' + PANEL_ID + '"]') !== null) return
-  const tag = document.createElement('style')
-  tag.dataset.plugin = PANEL_ID
-  tag.dataset.pluginCss = PANEL_ID
-  tag.textContent = CSS
-  document.head.appendChild(tag)
-}
 
 /**
  * The sidebar button's glyph.
@@ -369,14 +360,14 @@ function ModelSelectField(props) {
 }
 
 /** Bound both fetch and body parsing; abort/unmount must settle even if transport stalls. */
-function requestJson(url, init, timeoutMs, requests, timeoutMessage = t('请求超时或已取消，请刷新后确认最新状态。'), responseMode = 'json') {
+function requestJson(url, init, timeoutMs, requests, timeoutMessage = '请求超时或已取消，请刷新后确认最新状态。', responseMode = 'json') {
   const controller = new AbortController()
   requests.add(controller)
   const externalSignal = init?.signal
   const externalAbort = () => controller.abort()
   let timer
   const cancelled = new Promise((_, reject) => {
-    controller.signal.addEventListener('abort', () => reject(new Error(timeoutMessage)), { once: true })
+    controller.signal.addEventListener('abort', () => reject(localError(timeoutMessage)), { once: true })
     timer = setTimeout(() => controller.abort(), timeoutMs)
   })
   externalSignal?.addEventListener('abort', externalAbort, { once: true })
@@ -384,9 +375,9 @@ function requestJson(url, init, timeoutMs, requests, timeoutMessage = t('请求�
   const response = fetch(url, { ...init, signal: controller.signal }).then(async (res) => {
     if (responseMode === 'blob' && res.ok) {
       const declared = Number(res.headers?.get?.('content-length'))
-      if (Number.isFinite(declared) && declared > DOWNLOAD_LIMIT) throw new Error(t('导出超过500MiB下载上限'))
+      if (Number.isFinite(declared) && declared > DOWNLOAD_LIMIT) throw localError('导出超过500MiB下载上限')
       const blob = await res.blob()
-      if (blob.size > DOWNLOAD_LIMIT) throw new Error(t('导出超过500MiB下载上限'))
+      if (blob.size > DOWNLOAD_LIMIT) throw localError('导出超过500MiB下载上限')
       return blob
     }
     const payload = await res.json().catch(() => null)
@@ -395,7 +386,7 @@ function requestJson(url, init, timeoutMs, requests, timeoutMessage = t('请求�
       failure.status = res.status
       throw failure
     }
-    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) throw new Error(t('响应格式无效'))
+    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) throw localError('响应格式无效')
     return payload
   })
   return Promise.race([response, cancelled]).finally(() => {
@@ -410,7 +401,7 @@ function requestJson(url, init, timeoutMs, requests, timeoutMessage = t('请求�
  * @returns the page element.
  */
 function PanelPage() {
-  const locale = useLocale()
+  const { locale, preference } = useLocale()
   const [status, setStatus] = useState({ loading: true, data: null, error: null })
   const [draft, setDraft] = useState(null)
   // The Control Plane address lives in this plugin's own file, not in the
@@ -483,18 +474,18 @@ function PanelPage() {
       method: readOnly ? 'GET' : 'POST', signal: options.signal,
       headers: { accept: 'application/json', ...(readOnly ? {} : { 'content-type': 'application/json' }) },
       ...(readOnly ? {} : { body: JSON.stringify(input) }),
-    }, options.timeoutMs ?? 30000, requestsRef.current, t('管理请求等待结束，结果可能未知；请重读，不自动重复操作。'))
+    }, options.timeoutMs ?? 30000, requestsRef.current, '管理请求等待结束，结果可能未知；请重读，不自动重复操作。')
   }, [])
   const managementUpload = useCallback((input, file, options = {}) => requestJson(UPLOAD_URL, {
     method: 'POST', signal: options.signal,
     headers: { accept: 'application/json', 'content-type': 'application/zip', 'x-hindsight-transfer': encodeURIComponent(JSON.stringify(input)) },
     body: file,
-  }, options.timeoutMs ?? 120000, requestsRef.current, t('导入等待结束，提交结果可能未知；请查询任务，不重复导入。')), [])
+  }, options.timeoutMs ?? 120000, requestsRef.current, '导入等待结束，提交结果可能未知；请查询任务，不重复导入。'), [])
   const managementDownload = useCallback(async (input, options = {}) => {
     const blob = await requestJson(MANAGEMENT_URL, { method: 'POST', signal: options.signal,
       headers: { accept: 'application/zip', 'content-type': 'application/json' }, body: JSON.stringify(input),
-    }, options.timeoutMs ?? 180000, requestsRef.current, t('下载等待结束或已取消。'), 'blob')
-    if (options.signal?.aborted) throw new Error(t('下载已取消'))
+    }, options.timeoutMs ?? 180000, requestsRef.current, '下载等待结束或已取消。', 'blob')
+    if (options.signal?.aborted) throw localError('下载已取消')
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     try { anchor.href = url; anchor.download = 'hindsight-bank.zip'; document.body.appendChild(anchor); anchor.click() }
@@ -513,16 +504,17 @@ function PanelPage() {
   const load = useCallback(() => {
     const generation = ++statusGenRef.current
     statusInFlightRef.current = generation
-    setStatus((previous) => ({ ...previous, loading: true, error: null }))
+    // Retrying does not make a previously failed sample current again.
+    setStatus((previous) => ({ ...previous, loading: true }))
     requestJson(STATUS_URL, { headers: { accept: 'application/json' } }, 30000, requestsRef.current)
       .then((data) => {
         if (!mountedRef.current || generation !== statusGenRef.current) return
-        if (!data?.config?.values || !data?.gui || !data?.api) throw new Error(t('状态响应格式无效，请重试。'))
+        if (!data?.config?.values || !data?.gui || !data?.api) throw localError('状态响应格式无效，请重试。')
         setStatus({ loading: false, data, error: null })
       })
       .catch((error) => {
         if (!mountedRef.current || generation !== statusGenRef.current) return
-        setStatus((previous) => ({ loading: false, data: previous.data, error: String(error?.message ?? error) }))
+        setStatus((previous) => ({ loading: false, data: previous.data, error: errorMessage(error) }))
       })
       .finally(() => { if (statusInFlightRef.current === generation) statusInFlightRef.current = null })
   }, [])
@@ -533,7 +525,7 @@ function PanelPage() {
     requestJson(MODELS_URL, { headers: { accept: 'application/json' } }, 30000, requestsRef.current)
       .then((data) => {
         if (!mountedRef.current || generation !== modelsGenRef.current) return
-        if (!Array.isArray(data?.providers)) throw new Error(t('模型响应缺少 Provider 列表，无法确认发现结果。'))
+        if (!Array.isArray(data?.providers)) throw localError('模型响应缺少 Provider 列表，无法确认发现结果。')
         setModelsState({
           loading: false,
           providers: data.providers,
@@ -546,7 +538,7 @@ function PanelPage() {
       })
       .catch((err) => {
         if (!mountedRef.current || generation !== modelsGenRef.current) return
-        setModelsState({ loading: false, providers: [], errors: [], state: 'error', sampledAt: null, error: String(err?.message ?? err) })
+        setModelsState({ loading: false, providers: [], errors: [], state: 'error', sampledAt: null, error: errorMessage(err) })
       })
   }, [])
 
@@ -740,7 +732,7 @@ function PanelPage() {
       })
       .catch((error) => {
         if (!mountedRef.current || generation !== defenseGenRef.current) return
-        setDefense((prev) => ({ ...prev, [bankId]: { ...prev[bankId], loading: false, unknown: true, error: String(error?.message ?? error) } }))
+        setDefense((prev) => ({ ...prev, [bankId]: { ...prev[bankId], loading: false, unknown: true, error: errorMessage(error) } }))
       })
   }, [])
   const banks = status.data && Array.isArray(status.data.banks) ? status.data.banks : []
@@ -781,24 +773,24 @@ function PanelPage() {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: '{}',
-    }, 300000, requestsRef.current, t('请求超时或已取消；服务可能仍在启动，请刷新状态确认，勿重复启动。'))
+    }, 300000, requestsRef.current, '请求超时或已取消；服务可能仍在启动，请刷新状态确认，勿重复启动。')
       .then((payload) => {
         if (!mountedRef.current) return
         autoStartFailuresRef.current = 0
         statusGenRef.current += 1
-        if (!payload?.status?.config?.values || !payload?.status?.gui || !payload?.status?.api) throw new Error(t('服务响应格式无效：启动结果尚未确认，请刷新状态。'))
+        if (!payload?.status?.config?.values || !payload?.status?.gui || !payload?.status?.api) throw localError('服务响应格式无效：启动结果尚未确认，请刷新状态。')
         setStatus({ loading: false, data: payload.status, error: null })
         setServerError(null)
-        setServerMessage(payload.alreadyRunning === true ? t('服务已在运行。') : t('已自动启动 Hindsight 服务。'))
+        setServerMessage(payload.alreadyRunning === true ? msg('服务已在运行。') : msg('已自动启动 Hindsight 服务。'))
       })
       .catch((error) => {
         if (!mountedRef.current) return
         autoStartFailuresRef.current += 1
         const stopped = autoStartFailuresRef.current >= AUTO_START_MAX_FAILURES
-        setServerError(
-          t('自动启动失败：') + String(error?.message ?? error)
-          + (stopped ? t(' 已停止自动重试，请处理问题后手动启动。') : t(' 稍后将自动重试。')),
-        )
+        setServerError(joinMessages([
+          msg('自动启动失败：'), errorMessage(error),
+          stopped ? msg(' 已停止自动重试，请处理问题后手动启动。') : msg(' 稍后将自动重试。'),
+        ]))
         load()
       })
       .finally(() => { if (mountedRef.current) setServerBusy(null) })
@@ -910,7 +902,7 @@ function PanelPage() {
         && (embeddingsDraft.apiKey !== '' || (embeddingsDraft.clearApiKey && embBase.secretConfigured)))
     if (inactiveEmbeddingsDirty && !embChanged) {
       setSaving(false)
-      setSaveError(t('其它向量 Provider 有未提交的草稿，请切回对应 Provider 保存，或放弃更改。'))
+      setSaveError(msg('其它向量 Provider 有未提交的草稿，请切回对应 Provider 保存，或放弃更改。'))
       return Promise.resolve(false)
     }
     if (embChanged) {
@@ -918,7 +910,7 @@ function PanelPage() {
       if (embFields.includes('dimensions') && dimensions !== null && dimensions !== ''
         && (!Number.isSafeInteger(Number(dimensions)) || Number(dimensions) <= 0)) {
         setSaving(false)
-        setSaveError(t('向量维度必须是正整数或留空。'))
+        setSaveError(msg('向量维度必须是正整数或留空。'))
         return Promise.resolve(false)
       }
       const settings = { provider: embeddingsDraft.provider }
@@ -939,10 +931,10 @@ function PanelPage() {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify(payloadBody),
-    }, 30000, requestsRef.current, t('保存请求超时或已取消：结果尚未确认，更改已保留。请刷新核对，勿直接重复提交。'))
+    }, 30000, requestsRef.current, '保存请求超时或已取消：结果尚未确认，更改已保留。请刷新核对，勿直接重复提交。')
       .then((payload) => {
         if (!mountedRef.current) return false
-        if (!payload?.config?.values || !payload?.gui || !payload?.api) throw new Error(t('配置响应格式无效：保存结果尚未确认，请刷新核对。'))
+        if (!payload?.config?.values || !payload?.gui || !payload?.api) throw localError('配置响应格式无效：保存结果尚未确认，请刷新核对。')
         setSaving(false)
         // An in-flight status poll started before the save must not overwrite
         // the save result when it arrives late.
@@ -997,11 +989,13 @@ function PanelPage() {
           setEmbeddingsDraft((prev) => prev === submitted.embeddingsDraft ? savedEmbedding : prev)
           result = 'edited'
         }
-        const saved = Array.isArray(payload?.saved) ? payload.saved.join(t('、')) : ''
+        const saved = Array.isArray(payload?.saved) ? payload.saved : []
         const serverSide = payload?.server?.pendingRestart === true
-        setNotice(saved === ''
-          ? t('已保存。')
-          : tf("已保存（{0}）。{1}{2}", [saved, serverSide ? t('服务设置需重启受控API；这不会重置DSH记忆适配器。') : t('运行是否应用未确认；已有工作区可能需要重启DSH。'), inactiveEmbeddingsDirty ? t('其它向量Provider草稿已保留，尚未提交。') : '']))
+        setNotice(saved.length === 0
+          ? msg('已保存。')
+          : msg('已保存（{0}）。{1}{2}', joinMessages(saved, msg('、')),
+            serverSide ? msg('服务设置需重启受控API；这不会重置DSH记忆适配器。') : msg('运行是否应用未确认；已有工作区可能需要重启DSH。'),
+            inactiveEmbeddingsDirty ? msg('其它向量Provider草稿已保留，尚未提交。') : ''))
         return result
       })
       .catch((error) => {
@@ -1011,9 +1005,9 @@ function PanelPage() {
           // Conflict: the drafts stay untouched, and so does the OLD baseline
           // (its revision no longer matches the server, so a blind retry keeps
           // failing) — reloading the baseline requires an explicit discard.
-          setSaveError(t('保存被拒绝：配置已在其它地方修改（409 冲突）。您的更改已全部保留。注意：本地基线仍是旧版本，直接重试会继续冲突——请先「放弃更改」载入最新基线（当前编辑将被丢弃），之后再重新编辑保存。'))
+          setSaveError(msg('保存被拒绝：配置已在其它地方修改（409 冲突）。您的更改已全部保留。注意：本地基线仍是旧版本，直接重试会继续冲突——请先「放弃更改」载入最新基线（当前编辑将被丢弃），之后再重新编辑保存。'))
         } else {
-          setSaveError(String(error?.message ?? error))
+          setSaveError(errorMessage(error))
         }
         return false
       })
@@ -1040,18 +1034,18 @@ function PanelPage() {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: '{}',
-      }, 300000, requestsRef.current, t('请求超时或已取消；服务可能仍在启动，请刷新状态确认，勿重复启动。'))
+      }, 300000, requestsRef.current, '请求超时或已取消；服务可能仍在启动，请刷新状态确认，勿重复启动。')
         .then((payload) => {
           if (!mountedRef.current) return
           autoStartFailuresRef.current = 0
           statusGenRef.current += 1
-          if (!payload?.status?.config?.values || !payload?.status?.gui || !payload?.status?.api) throw new Error(t('服务响应格式无效：启动结果尚未确认，请刷新状态。'))
-        setStatus({ loading: false, data: payload.status, error: null })
-          setServerMessage(action === 'restart' ? t('已按当前设置重启服务。') : (payload.alreadyRunning === true ? t('服务已在运行。') : t('服务已启动。')))
+          if (!payload?.status?.config?.values || !payload?.status?.gui || !payload?.status?.api) throw localError('服务响应格式无效：启动结果尚未确认，请刷新状态。')
+          setStatus({ loading: false, data: payload.status, error: null })
+          setServerMessage(action === 'restart' ? msg('已按当前设置重启服务。') : (payload.alreadyRunning === true ? msg('服务已在运行。') : msg('服务已启动。')))
         })
         .catch((error) => {
           if (!mountedRef.current) return
-          setServerError((action === 'restart' ? t('重启失败：') : t('启动失败：')) + String(error?.message ?? error))
+          setServerError(joinMessages([action === 'restart' ? msg('重启失败：') : msg('启动失败：'), errorMessage(error)]))
           load()
         })
         .finally(() => { if (mountedRef.current) setServerBusy(null) })
@@ -1059,12 +1053,12 @@ function PanelPage() {
     // Acting with unsaved edits would silently launch the OLD configuration:
     // persist the draft first, then run against what was actually saved.
     if (dirtyRef.current) {
-      setServerMessage(t('检测到未保存的更改，正在先保存…'))
+      setServerMessage(msg('检测到未保存的更改，正在先保存…'))
       save().then((result) => {
         if (!mountedRef.current) return
         if (result === 'clean') run()
-        else if (result === 'edited') setServerError(t('操作未执行：保存期间又出现了新的未保存更改，请确认保存或放弃后再执行。'))
-        else setServerError(t('操作未执行：请先解决保存失败的问题。'))
+        else if (result === 'edited') setServerError(msg('操作未执行：保存期间又出现了新的未保存更改，请确认保存或放弃后再执行。'))
+        else setServerError(msg('操作未执行：请先解决保存失败的问题。'))
       })
       return
     }
@@ -1083,7 +1077,7 @@ function PanelPage() {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ bankId, enabled, apiUrl: apiBaseRef.current ?? '' }),
-    }, 30000, requestsRef.current, t('脱敏写入超时或已取消：结果尚未确认，请重读策略后再操作。'))
+    }, 30000, requestsRef.current, '脱敏写入超时或已取消：结果尚未确认，请重读策略后再操作。')
       .then((payload) => {
         if (!mountedRef.current || generation !== defenseGenRef.current) return
         const confirmedEnabled = defenseEnabled(payload)
@@ -1100,7 +1094,7 @@ function PanelPage() {
       })
       .catch((error) => {
         if (!mountedRef.current || generation !== defenseGenRef.current) return
-        const message = String(error?.message ?? error)
+        const message = errorMessage(error)
         const uncertain = error.status === undefined || error.status >= 500
         // A rejected write restores the confirmed state; transport/confirmation
         // failure must be re-read because the server may already have applied it.
@@ -1177,6 +1171,9 @@ function PanelPage() {
     advanced: t('调整插件选项，查看本页不会改写的其它配置键。'),
   }
   const apiLabel = !api || status.error !== null || api.state === 'unknown' ? 'unknown' : api.up ? 'up' : 'down'
+  const cpLabel = !cp || status.error !== null || typeof cp.up !== 'boolean' ? 'unknown' : cp.up ? 'up' : 'down'
+  const apiStatusText = apiLabel === 'up' ? t('运行中') : apiLabel === 'unknown' ? t('状态未知') : t('未运行')
+  const apiTone = apiLabel === 'up' ? 'ok' : apiLabel === 'unknown' ? 'warn' : 'bad'
   const restartReason = status.loading ? t('正在刷新状态，请等待核验完成后再操作。')
     : status.error !== null ? t('状态读取失败：请先刷新核对，不使用旧状态授权操作。')
     : operationInFlight ? t('服务操作正在执行，请等待完成后再操作。')
@@ -1200,19 +1197,21 @@ function PanelPage() {
 
   return (
     <div className={PREFIX + 'root'} lang={locale === 'en' ? 'en' : 'zh-CN'}>
+      <style data-plugin-css={PANEL_ID}>{CSS}</style>
       <div className={PREFIX + 'head'}>
         <div className={PREFIX + 'headrow'}>
           <div className={PREFIX + 'brand'}>
             <span className={PREFIX + 'mark'}><PanelIcon size={25} /></span>
-            <div><div className={PREFIX + 'eyebrow'}>MEMORY SETTINGS</div><h2 className={PREFIX + 'h'}>Hindsight</h2></div>
+            <div><div className={PREFIX + 'eyebrow'}>{t('记忆设置')}</div><h2 className={PREFIX + 'h'}>Hindsight</h2></div>
           </div>
           <div className={PREFIX + 'actions'}>
-            <Pill tone={apiLabel === 'up' ? 'ok' : apiLabel === 'unknown' ? 'warn' : 'bad'}>API {apiLabel === 'up' ? t('运行中') : apiLabel === 'unknown' ? t('状态未知') : t('未运行')}</Pill>
-            <Pill tone={cp?.up === true && status.error === null ? 'ok' : 'warn'}>{t("控制台")} {!cp || status.error !== null ? t('状态未知') : cp.up ? t('可用') : t('不可用')}</Pill>
+            <Pill tone={apiTone}>API {apiStatusText}</Pill>
+            <Pill tone={cpLabel === 'up' ? 'ok' : 'warn'}>{t("控制台")} {cpLabel === 'unknown' ? t('状态未知') : cpLabel === 'up' ? t('可用') : t('不可用')}</Pill>
             {server?.pendingRestart === true && <Pill tone="warn">{t("待下次启动应用")}</Pill>}
-            <select className={PREFIX + 'select ' + PREFIX + 'lang'} value={locale}
+            <select className={PREFIX + 'select ' + PREFIX + 'lang'} value={preference ?? FOLLOW_HOST}
               aria-label={t('界面语言')} title={t('界面语言')}
               onChange={(event) => setLocale(event.target.value)}>
+              <option value={FOLLOW_HOST}>{t('跟随宿主语言')}</option>
               {LOCALES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           </div>
@@ -1232,21 +1231,21 @@ function PanelPage() {
 
       <div className={PREFIX + 'intro'}>
         <div><h3>{t(TABS.find((tab) => tab.id === activeTab)?.label)}</h3><p>{tabDescription[activeTab]}</p></div>
-        <span className={PREFIX + 'badge'}>{status.loading ? t('正在刷新状态') : data?.sampledAt ? tf("状态采样 {0}", [new Date(data.sampledAt).toLocaleTimeString()]) : t('等待状态采样')}</span>
+        <span className={PREFIX + 'badge'}>{status.loading ? t('正在刷新状态') : data?.sampledAt ? tf("状态采样 {0}", [new Date(data.sampledAt).toLocaleTimeString(locale)]) : t('等待状态采样')}</span>
       </div>
       {status.loading && draft === null && <div className={PREFIX + 'muted'} role="status">{t("读取中…")}</div>}
 
       {status.error !== null && (
         <div className={PREFIX + 'card'}>
-          <Row label={t("读取失败")}><span className={PREFIX + 'err'}>{status.error}</span></Row>
+          <Row label={t("读取失败")}><span className={PREFIX + 'err'} role="alert">{renderMessage(status.error)}</span></Row>
           <div className={PREFIX + 'actions'}>
-            <button type="button" className={PREFIX + 'btn'} onClick={load}>{t("重试")}</button>
+            <button type="button" className={PREFIX + 'btn'} disabled={status.loading} onClick={load}>{t("重试")}</button>
           </div>
         </div>
       )}
 
       {(config?.error || data?.gui?.error) && (
-        <div className={PREFIX + 'errbanner'}>
+        <div className={PREFIX + 'errbanner'} role="alert">
           <span>{t("配置读取失败：")}{config?.error ?? data?.gui?.error}{t("。不会覆盖损坏或不可读的文件，请先在本机修复。")}</span>
         </div>
       )}
@@ -1271,8 +1270,8 @@ function PanelPage() {
 
           {server.ownership !== undefined && (
             <Row label={t("归属")}>
-              <Pill tone={server.ownership === 'managed' ? 'ok' : 'warn'}>
-                {server.ownership === 'managed' ? t('托管（本插件启动）')
+              <Pill tone={status.error === null && server.ownership === 'managed' ? 'ok' : 'warn'}>
+                {status.error !== null ? t('状态未知') : server.ownership === 'managed' ? t('托管（本插件启动）')
                   : server.ownership === 'unmanaged' ? t('外部进程')
                     : server.ownership === 'stopped' ? t('未运行') : t('未知')}
               </Pill>
@@ -1280,20 +1279,18 @@ function PanelPage() {
           )}
 
           <Row label="API">
-            <Pill tone={api?.up === true ? 'ok' : api?.state === 'unknown' ? 'warn' : 'bad'}>
-              {api?.up === true ? t('运行中') : api?.state === 'unknown' ? t('状态未知') : t('未运行')}
-            </Pill>
+            <Pill tone={apiTone}>{apiStatusText}</Pill>
             <span className={PREFIX + 'muted'}> {api?.url}</span>
-            {api?.state === 'error' && <span className={PREFIX + 'err'}> {api.error}</span>}
+            {status.error === null && api?.state === 'error' && <span className={PREFIX + 'err'}> {api.error}</span>}
           </Row>
-          {api?.up === true && (
+          {apiLabel === 'up' && (
             <Row label={t("数据库")}>
               <span className={PREFIX + 'mono'}>{api.database ?? '—'}</span>
               <span className={PREFIX + 'muted'}> · {api.status ?? '—'}</span>
             </Row>
           )}
           <Row label={t("控制台")}>
-            <Pill tone={cp?.up === true ? 'ok' : 'bad'}>{cp?.up === true ? t('运行中') : t('未运行')}</Pill>
+            <Pill tone={cpLabel === 'up' ? 'ok' : cpLabel === 'unknown' ? 'warn' : 'bad'}>{cpLabel === 'up' ? t('运行中') : cpLabel === 'unknown' ? t('状态未知') : t('未运行')}</Pill>
             <span className={PREFIX + 'muted'}> {cp?.url}</span>
           </Row>
           {server.lastAction && (
@@ -1311,10 +1308,10 @@ function PanelPage() {
             <summary onClick={(event) => { event.preventDefault(); setServiceDetailsExpanded((value) => !value) }}>{t("启动与运行详情")}</summary>
             <div className={PREFIX + 'foldbody'}>
               <Row label={t("启动入口")}>{server.entry
-                ? <span className={PREFIX + 'mono'}>{server.entry.command}<span className={PREFIX + 'muted'}>（{server.entry.source}）</span></span>
-                : <span className={PREFIX + 'err'}>{server.entryReason ?? t('未找到')}</span>}</Row>
-              <Row label={t("监听 PID")}>{server.managedPid ?? t('未确认')} {t("· 端口")} {server.port ?? t('未知')}</Row>
-              {server.runningConfig && <Row label={t("运行中配置")}>
+                 ? <span className={PREFIX + 'mono'}>{server.entry.command}<span className={PREFIX + 'muted'}>{t('（{0}）', server.entry.source)}</span></span>
+                : <span className={PREFIX + 'err'}>{t(server.entryReason ?? '未找到')}</span>}</Row>
+              <Row label={t("监听 PID")}>{status.error === null ? server.managedPid ?? t('未确认') : t('未确认')} {t("· 端口")} {server.port ?? t('未知')}</Row>
+              {status.error === null && server.runningConfig && <Row label={t("运行中配置")}>
                 <span className={PREFIX + 'mono'}>{server.runningConfig.fingerprint ?? '—'}</span>
                 <span className={PREFIX + 'muted'}>{t("启动于")} {server.runningConfig.startedAt ?? '—'}
                   {server.runningConfig.auditLogEnabled === true ? t(' · 审计日志开') : server.runningConfig.auditLogEnabled === false ? t(' · 审计日志关') : ''}
@@ -1329,7 +1326,7 @@ function PanelPage() {
           )}
           {(!canRestartNow || operationInFlight) && !legacyHost && <span className={PREFIX + 'hint'}>{restartReason}</span>}
           {Array.isArray(server.resolutions) && server.resolutions.some((res) => res.mode === 'error') && <div className={PREFIX + 'errbanner'} role="alert">
-            <span>{t("启动预检失败：")}{server.resolutions.filter((res) => res.mode === 'error').map((res) => `${res.scope}: ${res.note}`).join('；')}</span>
+             <span>{t("启动预检失败：")}{server.resolutions.filter((res) => res.mode === 'error').map((res) => `${res.scope}: ${t(res.note)}`).join(t('；'))}</span>
           </div>}
 
           {server.pendingRestart === true && api?.up === true && <div className={PREFIX + 'banner'}>
@@ -1384,13 +1381,13 @@ function PanelPage() {
                       {t(SERVER_SCOPES.find((s) => s.key === res.scope)?.label) ?? res.scope}
                     </span>
                     {res.mode === 'error'
-                      ? <span className={PREFIX + 'err'} style={{ minWidth: 0 }}>{res.spec} — {res.note}</span>
+                      ? <span className={PREFIX + 'err'} style={{ minWidth: 0 }}>{res.spec} — {t(res.note)}</span>
                       : res.mode === 'default'
-                        ? <span className={PREFIX + 'muted'}>{res.note}</span>
+                        ? <span className={PREFIX + 'muted'}>{t(res.note)}</span>
                         : (
                           <span style={{ minWidth: 0 }}>
                             <span className={PREFIX + 'mono'}>{res.spec}</span>
-                            <span className={PREFIX + 'muted'}> {t("· 凭据")} {res.credentialSource}{res.baseUrl ? ` · ${res.baseUrl}` : ''}</span>
+                            <span className={PREFIX + 'muted'}> {t("· 凭据")} {t(res.credentialSource)}{res.baseUrl ? ` · ${res.baseUrl}` : ''}</span>
                           </span>
                         )}
                   </li>
@@ -1402,7 +1399,7 @@ function PanelPage() {
           </div></details>
           {serverError && (
             <div className={PREFIX + 'errbanner'} role="alert">
-              <span>{serverError}</span>
+               <span>{renderMessage(serverError)}</span>
               <button
                 type="button"
                 className={PREFIX + 'btn'}
@@ -1414,7 +1411,7 @@ function PanelPage() {
             </div>
           )}
 
-          {serverMessage && <div className={PREFIX + 'notice'}>{serverMessage}</div>}
+           {serverMessage && <div className={PREFIX + 'notice'}>{renderMessage(serverMessage)}</div>}
 
           <div className={PREFIX + 'actions'}>
             <a className={PREFIX + 'btn'} href={cp ? cp.url : '#'} target="_blank" rel="noreferrer noopener">
@@ -1538,14 +1535,14 @@ function PanelPage() {
             {(modelsState.state === 'error' || modelsState.state === 'unavailable') && !modelsState.loading && (
               <div className={PREFIX + 'errbanner'}>
                 <span>
-                  {t("无法获取 DSH 模型列表：")}{modelsState.error ?? (modelsState.errors.map((entry) => entry.error).join('；') || t('服务不可用'))}
+                   {t("无法获取 DSH 模型列表：")}{renderMessage(modelsState.error) ?? (modelsState.errors.map((entry) => entry.error).join(t('；')) || t('服务不可用'))}
                   {modelsState.sampledAt ? tf("（采样于 {0}）", [modelsState.sampledAt]) : ''}
                 </span>
               </div>
             )}
             {modelsState.state === 'partial' && modelsState.errors.length > 0 && (
               <div className={PREFIX + 'banner'}>
-                <span>{t("部分 Provider 模型获取失败：")}{modelsState.errors.map((e) => `${e.provider ?? t('未知 Provider')}：${e.error}`).join('；')}{modelsState.sampledAt ? tf("（采样于 {0}）", [modelsState.sampledAt]) : ''}</span>
+                 <span>{t("部分 Provider 模型获取失败：")}{modelsState.errors.map((e) => `${e.provider ?? t('未知 Provider')}${t('：')}${e.error}`).join(t('；'))}{modelsState.sampledAt ? tf("（采样于 {0}）", [modelsState.sampledAt]) : ''}</span>
               </div>
             )}
 
@@ -1584,14 +1581,14 @@ function PanelPage() {
                   {embeddingPreview.dimensions != null ? tf(" · {0} 维", [embeddingPreview.dimensions]) : ''}
                 </span>
               </Row>
-              <Row label={t("配置来源")}>{embeddingPreview.source ?? t('未知')} · {embeddingPreview.mode ?? t('未知')} {t("· 凭据来源")} {embeddingPreview.credentialSource ?? t('未知')} · {embeddingPreview.secretConfigured ? t('下次启动凭据已配置（未验证有效性）') : t('下次启动凭据未确认配置')}</Row>
-              {embeddingPreview.note && <span className={PREFIX + 'hint'}>{embeddingPreview.note}</span>}
+              <Row label={t("配置来源")}>{embeddingPreview.source ?? t('未知')} · {embeddingPreview.mode ?? t('未知')} {t("· 凭据来源")} {t(embeddingPreview.credentialSource ?? '未知')} · {embeddingPreview.secretConfigured ? t('下次启动凭据已配置（未验证有效性）') : t('下次启动凭据未确认配置')}</Row>
+              {embeddingPreview.note && <span className={PREFIX + 'hint'}>{t(embeddingPreview.note)}</span>}
               {Array.isArray(embeddingPreview.warnings) && embeddingPreview.warnings
                 .filter((warning) => !isMigrationWarning(warning))
-                .map((warning, i) => <div key={i} className={PREFIX + 'banner'}>{warning}</div>)}
+                .map((warning, i) => <div key={i} className={PREFIX + 'banner'}>{t(warning)}</div>)}
             </> : <div className={PREFIX + 'banner'}>{t("下次启动向量配置未知，无法确认已保存设置的解析结果。")}</div>}
             <Row label={t("当前运行")}>{runningEmbedding
-              ? tf("{0}{1}（本插件确认的启动快照）", [runningEmbedding.provider ?? '未知', runningEmbedding.model ? ` · ${runningEmbedding.model}` : ''])
+               ? tf("{0}{1}（本插件确认的启动快照）", [runningEmbedding.provider ?? t('未知'), runningEmbedding.model ? ` · ${runningEmbedding.model}` : ''])
               : t('未知（无本插件确认的启动快照；不能推断正在使用下次启动配置）')}</Row>
             </div>
             <div className={PREFIX + 'field'}>
@@ -1755,7 +1752,7 @@ function PanelPage() {
                           onChange={(event) => toggleDefense(bank.id, event.target.checked)} />
                         <span className={PREFIX + 'muted'} style={{ fontSize: '12px' }}>{t("脱敏")}</span>
                       </label>
-                      {state.error && <div className={PREFIX + 'bankerror'}><span className={PREFIX + 'err'} role="alert">{state.error}</span>
+                       {state.error && <div className={PREFIX + 'bankerror'}><span className={PREFIX + 'err'} role="alert">{renderMessage(state.error)}</span>
                         <button type="button" className={PREFIX + 'btn'} disabled={state.loading === true} onClick={() => readDefense(bank.id)}>{t("重读策略")}</button>
                       </div>}
                     </li>
@@ -1785,7 +1782,7 @@ function PanelPage() {
       {extraKeys.length > 0 && (
         <details className={PREFIX + 'details'}>
           <summary>{tf("配置文件里还有 {0} 个本页不改写的键（保存时会原样保留）", [extraKeys.length])}</summary>
-          <div className={PREFIX + 'mono'} style={{ marginTop: '8px' }}>{extraKeys.join('、')}</div>
+           <div className={PREFIX + 'mono'} style={{ marginTop: '8px' }}>{extraKeys.join(t('、'))}</div>
         </details>
       )}
       </section>
@@ -1797,8 +1794,8 @@ function PanelPage() {
           {saving ? t('保存中…') : t('保存')}
         </button>
         <button type="button" className={PREFIX + 'btn'} disabled={!dirty || saving} onClick={discard}>{t("放弃更改")}</button>
-        {notice && <span className={PREFIX + 'notice'} role="status" style={{ flexBasis: '100%' }}>{notice}</span>}
-        {saveError && <span className={PREFIX + 'err'} role="alert" style={{ flexBasis: '100%' }}>{t("保存失败：")}{saveError}</span>}
+         {notice && <span className={PREFIX + 'notice'} role="status" style={{ flexBasis: '100%' }}>{renderMessage(notice)}</span>}
+         {saveError && <span className={PREFIX + 'err'} role="alert" style={{ flexBasis: '100%' }}>{t("保存失败：")}{renderMessage(saveError)}</span>}
       </div>}
     </div>
   )
@@ -1814,7 +1811,10 @@ export const inject = ['slots']
  * @param ctx - browser plugin context.
  */
 export function apply(ctx) {
-  ensureStyles()
+  // The nested fiber can wait for Client locale without delaying or remounting the page.
+  ctx.inject?.(['locale'], (localeCtx) => {
+    localeCtx.effect(() => followHostLocale(localeCtx.locale), 'hindsight: follow host locale')
+  })
 
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main',

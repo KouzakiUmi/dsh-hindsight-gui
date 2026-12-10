@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Hindsight 设置",
+    "description": "从侧边栏打开 Hindsight，查看服务状态，配置记忆库、连接和模型。需要连接已有的 Hindsight API；本插件不安装服务，也不提供记忆工具。"
+  }
+}

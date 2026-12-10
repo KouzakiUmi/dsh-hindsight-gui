@@ -82,7 +82,7 @@ Save failures, configuration read failures, 409 conflicts and invalid dimensions
 ## Quick start
 
 1. **Prepare the service**: deploy a reachable API following the [official Hindsight documentation](https://hindsight.vectorize.io/); if you want the local start button, install the `hindsight-api` executable yourself. This plugin neither installs nor deploys services or models.
-2. **Install the two packages with different jobs**: the official `@vectorize-io/hindsight-coding-agents` provides the `hindsight_*` tools and the MCP server; `dsh-hindsight-gui` provides the settings page. If you only need memory features, the GUI is not a dependency of the official integration.
+2. **Install the two packages with different jobs**: the official `@vectorize-io/hindsight-coding-agents` registers native `hindsight_*` tools in DSH; no separate MCP configuration is needed. `dsh-hindsight-gui` provides the settings page. If you only need memory features, the GUI is not a dependency of the official integration.
 
 ```console
 dsh plugin --profile web add @vectorize-io/hindsight-coding-agents
@@ -95,9 +95,9 @@ dsh plugin --profile web add dsh-hindsight-gui
 
 ## Language
 
-The settings page and the management panel ship in Chinese and English. A selector in the page header switches immediately and remembers the choice in `localStorage` (`dsh-hindsight-gui.locale`). Without a stored choice the browser decides: any `zh*` locale stays Chinese, everything else starts in English.
+The settings page and the management panel follow the DSH language by default. Choose **中文** or **English** in the page header to override just this panel. Existing choices are preserved. **Follow host language** clears the override and tracks DSH again; if the locale service is unavailable, the panel uses the browser's language preferences.
 
-Every string in the interface resolves through `src/client/i18n.js` against the catalogue in `src/client/locales/en.js`. Text returned by the host plugin (`lib/`) is displayed as sent, so diagnostics that the server itself produces still appear in Chinese until the host layer is localized — that is a separate follow-up.
+Switching languages updates the open page, including its notices, confirmations and built-in launch previews, without clearing edits or changing the action being confirmed. Bank names, IDs and unrecognized server diagnostics are displayed as sent and may be in a different language.
 
 ## Management
 
@@ -118,6 +118,8 @@ Writes, charged calls, backups and downloads share one confirmation dialog: type
 - **Credentials and data boundaries**: credentials are never echoed in previews, but configuration files are not encrypted vaults; clearing this page's key does not guarantee that inherited environment keys disappear. Per-bank redaction cannot clean third-party logs or historical backups. Saving uses a key allowlist, revision conflict checks and per-file atomic writes; the two files are **not one transaction**.
 
 ## Tests and compatibility
+
+Compatible with the DSH `0.2.2` line from `0.2.2-rc.3` (including `0.2.2-rc.5`), and the `0.2.3` line from `0.2.3-alpha.4`. The latter host requires Node.js `^24.22.3 || >=26.13.1`. No version exemption is needed.
 
 The project ships offline Host and Client regressions plus front/back contract tests covering embedding parameter mapping, credential projection, revision conflicts, draft protection and process ownership. The light/dark, narrow and keyboard layouts are verified in isolation with real React components and simulated HTTP data, including an English-mode pass that walks every section and fails on any untranslated string.
 

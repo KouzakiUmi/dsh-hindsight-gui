@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { EventEmitter } from 'node:events'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { resolveServiceEntry } from '../lib/service-control.js'
 
@@ -184,17 +185,17 @@ export async function fixture(options = {}) {
     effect: callback => { const dispose = callback(); ctx.dispose = () => { disposed = true; dispose() } },
   }
   m.apply(ctx)
-  const request = async (suffix, body, overrides = {}, peer = '127.0.0.1') => {
+  const request = async (suffix, body, overrides = {}, address = '127.0.0.1', ...admission) => {
     const req = new EventEmitter()
     req.method = body === undefined ? 'GET' : 'POST'
-    req.socket = { remoteAddress: peer }
+    req.socket = { remoteAddress: address }
     req.url = '/plugins/dsh-hindsight-gui/'+suffix
     req.headers = { host: '127.0.0.1:59333', origin: 'http://127.0.0.1:59333', ...overrides }
     req.resume = () => {}
     const res = { destroyed: false, writableEnded: false, writeHead(code) { this.code = code }, end(text) { this.body = JSON.parse(text) } }
     const handler = routes.get('/plugins/dsh-hindsight-gui/'+suffix.split('?')[0])
     assert.ok(handler)
-    const pending = handler(req,res)
+    const pending = handler(req,res,...admission)
     if (body !== undefined) queueMicrotask(() => { req.emit('data',Buffer.from(JSON.stringify(body))); req.emit('end') })
     await pending
     return res
@@ -809,6 +810,37 @@ await test('CSRF/origin fence rejects foreign mutations before writes', async ()
   const res=await f.request('config',{disabled:true},{origin:'https://example.invalid'})
   assert.equal(res.code,403)
   assert.equal(f.writes.length,0)
+})
+await test('management routes require the admitted owner on peer-aware DSH and retain the legacy local fence', async () => {
+  const f = await fixture()
+  const local = '127.0.0.1'
+  const owner = { principal: { kind: 'owner' } }
+  assert.equal((await f.request('models')).code, 200)
+  assert.equal((await f.request('models', undefined, {}, local, owner)).code, 200)
+  assert.equal((await f.request('models', undefined, {}, '192.0.2.10', owner)).code, 403)
+  const routes = [['status'], ['models'], ['config', {}], ['server/start', {}], ['server/restart', {}],
+    ['bankdefense?bank=test'], ['bankdefense', {}], ['manage?op=settings'], ['manage', {}], ['manage/upload', {}]]
+  let reads = 0
+  f.setBeforeRead(() => { reads++ })
+  for (const peer of [undefined, {}, { principal: { kind: 'share-viewer' } }]) {
+    for (const [path, body] of routes) {
+      const reply = await f.request(path, body, {}, local, peer)
+      assert.equal(reply.code, 403, path)
+      assert.equal(reply.body.error, 'owner access required')
+    }
+  }
+  assert.equal(reads, 0)
+  for (const effects of [f.writes, f.launches, f.patches, f.commands]) assert.equal(effects.length, 0)
+  f.ctx.dispose()
+})
+await test('empty HINDSIGHT_CONFIG selects the same default file as the official DSH adapter', async () => {
+  const f = await fixture({ env: { HINDSIGHT_CONFIG: '' } })
+  const expected = join('/fixture', '.hindsight', 'coding-agent.json')
+  f.files.set(expected, JSON.stringify({ disabled: true }))
+  const status = (await f.request('status')).body
+  assert.equal(status.config.path, expected)
+  assert.equal(status.config.values.disabled, true)
+  f.ctx.dispose()
 })
 await test('desktop shell forwarding without Origin can save settings (issue #6)', async () => {
   const f=await fixture()
