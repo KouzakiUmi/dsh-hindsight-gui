@@ -1,4 +1,4 @@
-// Opt-in smoke test against an installed 0.2.3-alpha.4 Web runtime. No profile,
+// Opt-in smoke test against an installed DSH Web runtime. No profile,
 // credentials, HTTP requests, DOM or running Hindsight service are required.
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -14,10 +14,10 @@ const { parseEntryYaml, applyEntryPatches } = await import(pathToFileURL(host.re
 const root = fileURLToPath(new URL('../', import.meta.url))
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const runtime = boot.getDshRuntimeVersion()
-for (const version of ['0.2.2-rc.3', '0.2.2-rc.5', '0.2.3-alpha.4', runtime]) {
+for (const version of ['0.2.2-rc.3', '0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-alpha.1', runtime]) {
   assert.equal(boot.evaluatePluginCompatibility(pkg, {}, version), undefined, `unsupported ${version}`)
 }
-for (const version of ['0.2.2-rc.2', '0.2.3-alpha.3', '0.2.4-alpha.1']) {
+for (const version of ['0.2.2-rc.2', '0.2.3-alpha.3', '0.2.4-alpha.1', '0.3.0-alpha.2', '0.3.0']) {
   assert.ok(boot.evaluatePluginCompatibility(pkg, {}, version), `unexpectedly admitted ${version}`)
 }
 const patch = parseEntryYaml(readFileSync(join(root, pkg.dsh.bundle.patch), 'utf8'))
