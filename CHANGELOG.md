@@ -18,6 +18,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Admit DSH `0.3.0-rc.2` without a version exemption.
 - Admit DSH `0.3.0-rc.1` without a version exemption; preserve all previously admitted releases and reject unverified future prereleases.
 - Admit the DSH `0.2.3` line starting at `0.2.3-alpha.4` without a version exemption, while retaining the `0.2.2` line from `0.2.2-rc.3`. Validate module loading against the host-provided React and slot contracts. Scope both stylesheets to the mounted panel so disabling or replacing the plugin does not leave stale styles.
 - Require the authenticated owner for every settings/management route on peer-aware DSH; retain the original local origin checks on both carriers. Treat an empty `HINDSIGHT_CONFIG` as unset, matching the official adapter.
