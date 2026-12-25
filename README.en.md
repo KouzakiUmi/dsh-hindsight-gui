@@ -119,7 +119,7 @@ Writes, charged calls, backups and downloads share one confirmation dialog: type
 
 ## Tests and compatibility
 
-Compatible with the DSH `0.2.2` line from `0.2.2-rc.3` (including `0.2.2-rc.5`), and the `0.2.3` line from `0.2.3-alpha.4`. The latter host requires Node.js `^24.22.3 || >=26.13.1`. No version exemption is needed.
+The DSH Core installation floor is `>=0.2.2-rc.3`, including later prereleases under the host compatibility evaluator. No per-release exemption is needed. Later hosts retain their own Node.js requirements. Admission is not evidence of desktop UI or live Hindsight service verification on every future host.
 
 The project ships offline Host and Client regressions plus front/back contract tests covering embedding parameter mapping, credential projection, revision conflicts, draft protection and process ownership. The light/dark, narrow and keyboard layouts are verified in isolation with real React components and simulated HTTP data, including an English-mode pass that walks every section and fails on any untranslated string.
 

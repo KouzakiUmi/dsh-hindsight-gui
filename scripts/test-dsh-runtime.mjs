@@ -14,10 +14,10 @@ const { parseEntryYaml, applyEntryPatches } = await import(pathToFileURL(host.re
 const root = fileURLToPath(new URL('../', import.meta.url))
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const runtime = boot.getDshRuntimeVersion()
-for (const version of ['0.2.2-rc.3', '0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', runtime]) {
+for (const version of ['0.2.2-rc.3', '0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.5', '0.4.0-alpha.1', '0.4.1-alpha.1', '1.0.0', runtime]) {
   assert.equal(boot.evaluatePluginCompatibility(pkg, {}, version), undefined, `unsupported ${version}`)
 }
-for (const version of ['0.2.2-rc.2', '0.2.3-alpha.3', '0.2.4-alpha.1', '0.3.0-alpha.2', '0.3.0-rc.3', '0.3.0']) {
+for (const version of ['0.2.1', '0.2.2-rc.2', '0.2.2-alpha.99']) {
   assert.ok(boot.evaluatePluginCompatibility(pkg, {}, version), `unexpectedly admitted ${version}`)
 }
 const patch = parseEntryYaml(readFileSync(join(root, pkg.dsh.bundle.patch), 'utf8'))

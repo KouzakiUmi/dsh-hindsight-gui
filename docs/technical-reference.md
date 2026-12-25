@@ -271,7 +271,7 @@ This plugin **does not deploy a Hindsight server** — see "You need to deploy H
 
 ## 开发 / Development
 
-- **宿主要求 / Host requirements**：保留 `0.2.2-rc.3` 起的 `0.2.2` 线（含 npm `latest`：`0.2.2-rc.5`）；`0.2.3` 线从 `0.2.3-alpha.4` 起。未把未经核对的早期 `0.2.3` alpha 或 `0.2.4` 纳入 [engines.dsh](../package.json)。插件保留旧线的 Node.js ≥ 24.9.0 门槛；新版宿主自身要求 `^24.22.3 || >=26.13.1`。版本匹配不需要豁免。
+- **宿主要求 / Host requirements**：由宿主版本判定 `engines.dsh >=0.2.2-rc.3`，无上限，包含后续预发布版；安装门槛与运行验收分开记录。插件保留 Node.js ≥ 24.9.0 门槛，宿主须满足其自身 Node.js 版本要求。
 - **运行依赖 / Runtime dependencies**：Web 客户端由 DSH 提供 React、Slot Renderer、Layout 和 Sidebar；Host 通过 `webServer` 挂载路由，模型目录和凭据服务是可选能力。`esbuild` 只用于开发和构建。Hindsight API 是独立服务；`@vectorize-io/hindsight-coding-agents` 提供记忆工具，不随 GUI 安装。
 
 ```bash
