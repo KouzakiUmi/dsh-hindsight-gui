@@ -101,7 +101,7 @@ Switching languages updates the open page, including its notices, confirmations 
 
 ## Management
 
-- **Diagnostics and authentication**: liveness, readiness, API version and deployment feature flags are shown separately. API tokens stay inside the Host and support inherit, no-auth and environment/DSH credential references. A reference is bound to the current instance and cannot be forwarded to another.
+- **Diagnostics and authentication**: liveness, readiness, API version and deployment feature flags are shown separately. API tokens stay inside the Host and support inherit, no-auth and environment/DSH credential references. A reference is bound to the current instance and cannot be forwarded to another. After changing the API URL, review the new address in Memory & connection and confirm the binding again. You can save local settings even when diagnostics are unavailable.
 - **Operation queue**: paged by status and type, with progress and bounded failure summaries; retry, cancel and delete ask first and never replay an ambiguous outcome.
 - **Bank settings**: edit missions, retain policies, entity labels, budgets, disposition and retrieval toggles; inheritance and overrides are distinguished, and concurrency is checked by revision. A full reset clears every override, including policies and Memory Defense that the page does not show.
 - **Privacy and cost**: global or DSH-scoped auto-inject, session retention, Git ingest, seeding, opt-in paths, survey budget and knowledge page refresh; only changed fields are submitted, and returning to inherit removes the file key instead of writing null.
@@ -119,7 +119,9 @@ Writes, charged calls, backups and downloads share one confirmation dialog: type
 
 ## Tests and compatibility
 
-The DSH Core installation floor is `>=0.2.2-rc.3`, including later prereleases under the host compatibility evaluator. No per-release exemption is needed. Later hosts retain their own Node.js requirements. Admission is not evidence of desktop UI or live Hindsight service verification on every future host.
+The plugin requires DSH Core `>=0.2.2-rc.3` with **no upper version limit**. DSH accepts later prereleases and stable releases without a per-version exemption. Node.js must meet the requirements of both the host and the plugin.
+
+An isolated DSH `0.4.0-rc.1` Web profile with a simulated Hindsight API verified sidebar navigation, all five tabs, saving settings and reading and updating redaction for a Chinese bank ID. See the [technical reference](https://github.com/KouzakiUmi/dsh-hindsight-gui/blob/main/docs/technical-reference.md) for the scope of testing on other versions.
 
 The project ships offline Host and Client regressions plus front/back contract tests covering embedding parameter mapping, credential projection, revision conflicts, draft protection and process ownership. The light/dark, narrow and keyboard layouts are verified in isolation with real React components and simulated HTTP data, including an English-mode pass that walks every section and fails on any untranslated string.
 

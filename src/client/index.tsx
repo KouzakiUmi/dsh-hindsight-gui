@@ -737,8 +737,8 @@ function PanelPage() {
   }, [])
   const banks = status.data && Array.isArray(status.data.banks) ? status.data.banks : []
   useEffect(() => {
-    for (const bank of banks) if (defense[bank.id] === undefined) readDefense(bank.id)
-  }, [banks.map((b) => b.id).join('|'), defense, readDefense])
+    for (const bank of banks) if (!Object.hasOwn(defense, bank.id)) readDefense(bank.id)
+  }, [banks, defense, readDefense])
 
   /**
    * Auto-start: when the option is on and nothing listens on the port, ask the
@@ -754,7 +754,10 @@ function PanelPage() {
     const api = data?.api
     const srv = data?.server
     if (!data || status.loading || status.error !== null) return
-    if (api?.up === true) autoStartFailuresRef.current = 0 // Service confirmed up: allow fresh retries.
+    if (api?.up === true) {
+      autoStartFailuresRef.current = 0
+      return
+    }
     if (api?.state === 'unknown') return
     if (gui?.autoStart !== true) return
     if (!isLoopbackUrl(api?.url)) return
@@ -1740,7 +1743,7 @@ function PanelPage() {
             : visibleBanks.length === 0 ? <div className={PREFIX + 'muted'}>{t("没有匹配的记忆库。")}</div> : (
               <ul className={PREFIX + 'list'}>
                 {visibleBanks.map((bank) => {
-                  const state = defense[bank.id] ?? { loading: true, enabled: false }
+                  const state = Object.hasOwn(defense, bank.id) ? defense[bank.id] : { loading: true, enabled: false }
                   return (
                     <li className={PREFIX + 'item'} key={bank.id}>
                       <div className={PREFIX + 'bankmeta'}><span className={PREFIX + 'banktitle'}>{bank.name || bank.id}</span><span className={PREFIX + 'mono ' + PREFIX + 'muted'}>{bank.id}</span></div>
@@ -1786,8 +1789,14 @@ function PanelPage() {
         </details>
       )}
       </section>
-      {data?.management?.protocolVersion === 1 && api?.url && <ManagementPanel category={activeTab} apiUrl={api.url} banks={data.banks ?? []}
-        request={managementRequest} upload={managementUpload} download={managementDownload} onChanged={load} />}
+      {data?.management?.protocolVersion === 1 && api?.url && <ManagementPanel key={api.url} category={activeTab} apiUrl={api.url} banks={data.banks ?? []}
+        request={managementRequest} upload={managementUpload} download={managementDownload} onChanged={(op, params) => {
+          if (op === 'bankReset' || (op === 'saveSettings' && params?.apiAuth)) {
+            defenseGenRef.current += 1
+            setDefense({})
+          }
+          load()
+        }} />}
       {draft !== null && <div className={PREFIX + 'savebar'}>
         <div className={PREFIX + 'savestate'} role="status">{saving ? t('正在保存全部分类的更改…') : dirty ? t('有未保存的更改（跨分类保留）') : t('当前表单与已保存设置一致')}</div>
         <button type="button" className={PREFIX + 'btn ' + PREFIX + 'btnprimary'} disabled={!dirty || saving} onClick={save}>

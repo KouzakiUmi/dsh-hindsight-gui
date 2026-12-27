@@ -99,7 +99,7 @@ dsh plugin --profile web add dsh-hindsight-gui
 
 ## 管理功能
 
-- **诊断与认证**：分别显示存活、就绪、API 版本和部署 feature flags；API token 仅在 Host 使用，支持继承、无认证及环境/DSH 凭据引用。凭据引用绑定当前实例，不能跨实例转发。
+- **诊断与认证**：分别显示存活、就绪、API 版本和部署 feature flags；API token 仅在 Host 使用，支持继承、无认证及环境/DSH 凭据引用。凭据引用绑定当前实例，不能跨实例转发。更换 API 地址后，可在「记忆与连接」核对新地址并重新绑定。即使诊断暂时不可用，也可以保存本地设置。
 - **任务队列**：按状态/类型分页，查看进度和受控失败摘要；重试、取消、删除先确认，不自动重放未知结果。
 - **库设置**：编辑 missions、提取策略、entity labels、预算、disposition 和检索开关；区分继承/覆盖，以 revision 检查并发。全库重置会清除所有 overrides，包括未展示的策略与 Memory Defense。
 - **隐私与成本**：全局或 DSH 专属作用域配置自动注入、会话保留、Git 入库、播种、opt-in 路径、勘察预算和知识页刷新；只提交改变的字段，返回继承会移除文件键而非写入 null。
@@ -117,7 +117,9 @@ dsh plugin --profile web add dsh-hindsight-gui
 
 ## 测试与兼容性
 
-安装门槛为 DSH Core `>=0.2.2-rc.3`，包含后续预发布版；由宿主版本判定，无需逐版本开启豁免。后续宿主需满足自己的 Node.js 版本要求。最低安装范围不代表未测试版本已通过真实桌面界面与 Hindsight 服务验收。
+插件要求 DSH Core `>=0.2.2-rc.3`，**不设版本上限**。宿主的版本检查接受后续预发布版和正式版，无需逐版开启豁免。Node.js 需同时满足宿主和插件的要求。
+
+已在 DSH `0.4.0-rc.1` 的隔离 Web Profile 中用模拟 Hindsight API 验证侧栏、五个分类、配置保存和中文记忆库的脱敏读写。其他版本的安装条件与验证范围见[技术参考](https://github.com/KouzakiUmi/dsh-hindsight-gui/blob/main/docs/technical-reference.md)。
 
 项目包含 Host / Client 离线回归与前后端契约测试，覆盖向量参数映射、凭据投影、修订冲突、草稿保护和进程归属。界面的浅色／深色、窄屏与键盘操作使用真实 React 组件和模拟 HTTP 数据进行隔离验证。
 

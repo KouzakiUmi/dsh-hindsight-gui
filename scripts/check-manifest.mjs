@@ -26,6 +26,11 @@ console.log(`package: ${NAME}@${pkg.version}`)
 if (NAME !== 'dsh-hindsight-gui') {
   problems.push(`package name is "${NAME}", expected "dsh-hindsight-gui"`)
 }
+// DSH evaluates later prereleases too. Keep a single lower bound in the
+// published manifest so a new host version never needs a plugin rerelease.
+if (pkg.engines?.dsh !== '>=0.2.2-rc.3') {
+  problems.push('engines.dsh must be ">=0.2.2-rc.3" with no upper bound')
+}
 if (pkg.private === true) {
   problems.push('package is still marked private: it cannot be packed for release')
 }

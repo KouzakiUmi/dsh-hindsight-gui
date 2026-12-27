@@ -433,6 +433,7 @@ export const EN = {
   '当前生效：': 'Effective now:',
   '（来源：': ' (source: ',
   '）': ')',
+  '将凭据引用重新绑定到 {0}': 'Rebind the credential reference to {0}',
   'API 凭据引用': 'API credential reference',
   '密钥本体永不显示、也不在此编辑；此处仅配置凭据引用模式与引用名。': 'The secret itself is never shown or edited here; this section only sets the credential reference mode and name.',
   '当前模式': 'Current mode',

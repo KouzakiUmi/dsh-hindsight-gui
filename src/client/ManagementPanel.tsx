@@ -177,8 +177,8 @@ function textToValue(kind, text, meta) {
     return { ok: true, value: n }
   }
   if (kind === 'number') {
-    const n = parseFloat(text.trim())
-    if (!Number.isFinite(n)) return { ok: false, error: msg('必须是数字') }
+    const n = Number(text.trim())
+    if (!text.trim() || !Number.isFinite(n)) return { ok: false, error: msg('必须是数字') }
     if (meta && typeof meta.min === 'number' && n < meta.min) return { ok: false, error: msg('不能小于 {0}', meta.min) }
     if (meta && typeof meta.max === 'number' && n > meta.max) return { ok: false, error: msg('不能大于 {0}', meta.max) }
     return { ok: true, value: n }
@@ -214,30 +214,22 @@ function verifyEcho(input, res) {
  * whenever the target key (apiUrl / bank scope) changes or the panel unmounts.
  */
 function useChannel(request, targetKey) {
-  const genRef = useRef(0)
-  const mountedRef = useRef(true)
   const ctrlsRef = useRef(new Set())
-  useEffect(() => {
-    genRef.current += 1
-    const ctrls = ctrlsRef.current
-    for (const controller of ctrls) controller.abort()
-    ctrls.clear()
-  }, [targetKey])
   useEffect(() => () => {
-    mountedRef.current = false
-    const ctrls = ctrlsRef.current
-    for (const controller of ctrls) controller.abort()
-    ctrls.clear()
-  }, [])
+    for (const controller of ctrlsRef.current) controller.abort()
+    ctrlsRef.current.clear()
+  }, [targetKey])
   return useCallback(async (input, timeoutMs) => {
-    const gen = genRef.current
     const controller = new AbortController()
     ctrlsRef.current.add(controller)
     try {
       const res = await request(input, { signal: controller.signal, timeoutMs: timeoutMs ?? READ_TIMEOUT })
-      if (!mountedRef.current || gen !== genRef.current) throw staleError()
+      if (controller.signal.aborted) throw staleError()
       verifyEcho(input, res)
       return res
+    } catch (error) {
+      if (controller.signal.aborted) throw staleError()
+      throw error
     } finally {
       ctrlsRef.current.delete(controller)
     }
@@ -299,15 +291,16 @@ function readStoredBankId() {
 /**
  * Bank id shared by every section and remembered across reloads.
  *
- * The host supplies no bank list (`banks` is always empty today), so the id has to be
- * typed by hand — and without persistence every panel reload forced the user to retype
- * it. `storage` keeps separate windows in sync, the custom event does the same for the
- * sections mounted in this one.
+ * Storage events synchronize other windows. Same-window events also carry
+ * the selected ID so blocked storage cannot erase a new selection.
  */
 function usePersistedBankId(): [string, (next: string) => void] {
   const [bankId, setBankId] = useState(readStoredBankId)
   useEffect(() => {
-    const sync = () => setBankId(readStoredBankId())
+    const sync = (event) => {
+      if (event.type === BANK_ID_SYNC_EVENT) setBankId(event.bankId)
+      else if (event.key === BANK_ID_STORAGE_KEY || event.key === null) setBankId(readStoredBankId())
+    }
     try {
       window.addEventListener('storage', sync)
       window.addEventListener(BANK_ID_SYNC_EVENT, sync)
@@ -328,7 +321,7 @@ function usePersistedBankId(): [string, (next: string) => void] {
       /* storage can be unavailable (private mode / blocked origin) — the panel still works */
     }
     try {
-      window.dispatchEvent(new Event(BANK_ID_SYNC_EVENT))
+      window.dispatchEvent(Object.assign(new Event(BANK_ID_SYNC_EVENT), { bankId: next }))
     } catch {
       /* no window (SSR / test harness): nothing to sync */
     }
@@ -339,11 +332,20 @@ function usePersistedBankId(): [string, (next: string) => void] {
 /** Bank picker: datalist suggestions from the host-provided list, free text allowed. */
 function BankPicker({ banks, value, onChange, label }) {
   const [listId] = useState(() => P + 'banks-' + (++pickerSeq))
+  // A trailing space can become an internal space on the next keystroke.
+  // Keep it in this input only, never in API requests or persisted selections.
+  const [editing, setEditing] = useState(null)
   return (
     <Field label={label || t('记忆库')}
       hint={banks.length === 0 ? t('宿主尚未提供记忆库列表，可手动输入 ID。') : undefined}>
       <input className={P + 'input'} type="text" list={listId} aria-label={label || t('记忆库 ID')}
-        placeholder={t("输入或选择记忆库 ID")} value={value} onChange={(event) => onChange(event.target.value.trim())} />
+        placeholder={t("输入或选择记忆库 ID")} value={editing?.trim() === value ? editing : value}
+        onBlur={() => setEditing(null)}
+        onChange={(event) => {
+          const next = event.target.value
+          setEditing(next)
+          onChange(next.trim())
+        }} />
       <datalist id={listId}>
         {banks.map((bank) => (
           <option key={bank.id} value={bank.id}>
@@ -568,14 +570,23 @@ function OverviewSection({ active, apiUrl, banks, request, cap, diag, reloadDiag
     }
   }, [call, apiUrl, bankId])
 
-  // Auto-load queue+stats when the category becomes active with a bank chosen.
+  // Never offer actions for the previous bank while loading its replacement.
+  const lastBank = useRef(bankId)
   useEffect(() => {
+    const changed = lastBank.current !== bankId
+    lastBank.current = bankId
+    if (changed) {
+      setOffset(0)
+      setDetailId(null)
+      setDetail({ loading: false, error: null, data: null })
+      setQueue({ loading: false, error: null, items: null, total: null })
+      setStats({ loading: false, error: null, data: null })
+    }
     if (active && bankId) {
-      loadQueue(offset)
+      loadQueue(changed ? 0 : offset)
       loadStats()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, bankId])
+  }, [active, bankId, apiUrl])
 
   useEffect(() => {
     if (!active || !autoRefresh || !bankId) return undefined
@@ -847,7 +858,7 @@ function diffMemory(baseline, draft) {  const changedKeys = []
     }
   }
   const authChanged = baseline.apiAuth.mode !== draft.apiAuth.mode
-    || (draft.apiAuth.mode === 'reference' && baseline.apiAuth.reference !== draft.apiAuth.reference)
+    || (draft.apiAuth.mode === 'reference' && (baseline.apiAuth.reference !== draft.apiAuth.reference || draft.apiAuth.rebind === true))
   return { changedKeys, unsetKeys, authChanged }
 }
 
@@ -949,6 +960,7 @@ function MemorySection({ active, apiUrl, request, cap, openConfirm }) {
         { label: '修改字段', value: msg('{0} 个项目', dirty.changedKeys.length) },
         { label: '恢复继承', value: msg('{0} 个项目', dirty.unsetKeys.length) },
         { label: 'API 凭据变更', value: dirty.authChanged ? msg('是') : msg('否') },
+        ...(dirty.authChanged ? [{ label: '绑定 Base', value: apiUrl }] : []),
       ],
       onDone: () => { setNotice(msg('设置已保存。')); load(scope) },
     })
@@ -1015,6 +1027,7 @@ function MemorySection({ active, apiUrl, request, cap, openConfirm }) {
           <h3 className={P + 'cardtitle'}>{t("API 凭据引用")}</h3>
         </div>
         <div className={P + 'hint'}>{t("密钥本体永不显示、也不在此编辑；此处仅配置凭据引用模式与引用名。")}</div>
+        {apiAuth?.error && <div role="alert" className={P + 'errbanner'}>{apiAuth.error}</div>}
         {apiAuth ? (
           <dl className={P + 'kv'}>
             <div style={{ display: 'contents' }}><dt>{t("当前模式")}</dt><dd>{apiAuth.mode ?? t('未知')}</dd></div>
@@ -1036,6 +1049,13 @@ function MemorySection({ active, apiUrl, request, cap, openConfirm }) {
                 <option value="reference">{t("凭据引用")}</option>
               </select>
             </Field>
+            {draft.apiAuth.mode === 'reference' && apiAuth?.mode === 'reference' && apiAuth.boundBase !== apiUrl && (
+              <label className={P + 'check'}>
+                <input type="checkbox" checked={draft.apiAuth.rebind === true}
+                  onChange={(event) => setDraft({ ...draft, apiAuth: { ...draft.apiAuth, rebind: event.target.checked } })} />
+                {tf("将凭据引用重新绑定到 {0}", [apiUrl])}
+              </label>
+            )}
             {draft.apiAuth.mode === 'reference' ? (
               <Field label={t("引用名")} hint={t("宿主凭据存储中的引用名，不是密钥本身。")}>
                 <input className={P + 'input'} type="text" aria-label={t("API 凭据引用名")}
@@ -1168,6 +1188,15 @@ function SecuritySection({ active, apiUrl, banks, request, cap, openConfirm }) {
   }, [call, apiUrl, bankId])
 
   const loadedBankRef = useRef(null)
+  useEffect(() => {
+    loadedBankRef.current = null
+    setRead(null)
+    setBaseline(null)
+    setDraft(null)
+    setNotice(null)
+    setError(null)
+    setLoading(false)
+  }, [apiUrl, bankId])
   useEffect(() => {
     const identity = apiUrl + '|' + bankId
     if (!active || !bankId || loadedBankRef.current === identity) return
@@ -1647,6 +1676,7 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
   const [imIncludeHistory, setImIncludeHistory] = useState(false)
   const [fileInfo, setFileInfo] = useState(null)
   const [hashing, setHashing] = useState(false)
+  const fileGeneration = useRef(0)
   const [importError, setImportError] = useState(null)
   const [clTarget, setClTarget] = useState('')
   const [clIncludeData, setClIncludeData] = useState(true)
@@ -1672,16 +1702,22 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
   }, [call, apiUrl, bankId])
 
   useEffect(() => {
+    setAliases({ loading: false, error: null, list: null })
+    setAliasError(null)
+    fileGeneration.current += 1
+    setHashing(false)
+    setFileInfo(null)
+    setImportError(null)
+    setCloneError(null)
+  }, [apiUrl, bankId])
+
+  useEffect(() => {
     if (active && bankId) loadAliases()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, bankId, apiUrl])
 
-  useEffect(() => {
-    setTracked([])
-    setFileInfo(null)
-    setImportError(null)
-    setCloneError(null)
-  }, [apiUrl])
+  // Submitted jobs retain their own source bank even when the picker changes.
+  useEffect(() => { setTracked([]) }, [apiUrl])
 
   // Poll submitted async operations until terminal state (reads only; never re-issues writes).
   useEffect(() => {
@@ -1770,6 +1806,8 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
   }
 
   const onFilePicked = async (event) => {
+    const generation = ++fileGeneration.current
+    setHashing(false)
     const file = event.target.files && event.target.files[0]
     setImportError(null)
     setFileInfo(null)
@@ -1784,6 +1822,7 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
     }
     try {
       const head = new Uint8Array(await file.slice(0, 4).arrayBuffer())
+      if (generation !== fileGeneration.current) return
       const isZip = head[0] === 0x50 && head[1] === 0x4b
         && ((head[2] === 0x03 && head[3] === 0x04) || (head[2] === 0x05 && head[3] === 0x06))
       if (!isZip) {
@@ -1796,13 +1835,15 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
       }
       setHashing(true)
       const buffer = await file.arrayBuffer()
+      if (generation !== fileGeneration.current) return
       const digest = await crypto.subtle.digest('SHA-256', buffer)
       const sha256 = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('')
-      setFileInfo({ file, size: file.size, sha256 })
+      if (generation === fileGeneration.current) setFileInfo({ file, size: file.size, sha256 })
     } catch (err) {
+      if (generation !== fileGeneration.current) return
       setImportError(joinMessages([msg('读取文件失败：'), errorMessage(err)]))
     } finally {
-      setHashing(false)
+      if (generation === fileGeneration.current) setHashing(false)
     }
   }
 
@@ -2101,7 +2142,7 @@ function AdvancedSection({ active, apiUrl, banks, request, cap, openConfirm }) {
           </Field>
         )}
         <Field label={t("ZIP 归档")} hint={'≤' + fmtBytes(UPLOAD_LIMIT) + t('；浏览器本地校验文件头并计算 SHA-256，指纹随确认令牌绑定。')}>
-          <input className={P + 'input'} type="file" accept=".zip,application/zip" aria-label={t("选择 ZIP 归档")}
+          <input key={bankId} className={P + 'input'} type="file" accept=".zip,application/zip" aria-label={t("选择 ZIP 归档")}
             onChange={onFilePicked} />
         </Field>
         {hashing ? <div className={P + 'muted'} role="status">{t("正在计算 SHA-256 指纹…")}</div> : null}
@@ -2204,7 +2245,7 @@ export default function ManagementPanel(props) {
       setDiag({ loading: false, error: null, data: isRecord(res.data) ? res.data : null })
     } catch (err) {
       if (isCancel(err)) return
-      setDiag((prev) => ({ ...prev, loading: false, error: errorMessage(err) }))
+      setDiag({ loading: false, data: null, error: errorMessage(err) })
     }
   }, [diagCall, apiUrl])
   useEffect(() => {
@@ -2216,7 +2257,8 @@ export default function ManagementPanel(props) {
   const features = diag.data && isRecord(diag.data.features) ? diag.data.features : null
   /** 能力未知一律禁用动作。 */
   const cap = useCallback((op) => {
-    if (!diagOps) return { ok: false, reason: t('能力未知：请前往「概览」点击「刷新诊断」') }
+    if (op === 'saveSettings') return { ok: true, reason: null }
+    if (!diagOps || diag.loading) return { ok: false, reason: t('能力未知：请前往「概览」点击「刷新诊断」') }
     const entry = diagOps[op]
     if (!isRecord(entry) || entry.enabled !== true) {
       const reason = isRecord(entry) && typeof entry.reason === 'string' && entry.reason
@@ -2225,7 +2267,7 @@ export default function ManagementPanel(props) {
       return { ok: false, reason }
     }
     return { ok: true, reason: null }
-  }, [diagOps])
+  }, [diagOps, diag.loading])
 
   /* ---- 统一确认对话框：prepare → 一次性令牌 → 冻结快照执行 ---- */
   const [confirmSpec, setConfirmSpec] = useState(null)
@@ -2294,7 +2336,8 @@ export default function ManagementPanel(props) {
     const spec = confirmSpec
     setConfirmSpec(null)
     if (success && spec) {
-      if (typeof onChanged === 'function') onChanged()
+      if (spec.op === 'saveSettings' && spec.params.apiAuth) loadDiag()
+      if (typeof onChanged === 'function') onChanged(spec.op, spec.params)
       if (typeof spec.onDone === 'function') spec.onDone(res)
     }
   }

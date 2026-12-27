@@ -1616,6 +1616,106 @@ test('记忆库 ID 记住上次输入，并在各分类间共享', async () => {
   assert.equal(store.has('dsh-hindsight-gui.bankId'), false, '清空后移除存储键')
 })
 
+test('禁用存储仍可同步库名，切换后不保留前一个库的任务或配置', async () => {
+  const window = makeFakeWindow(new Map())
+  window.localStorage = null
+  const fetch = createFetchMock()
+  const status = baseStatus({ management: { protocolVersion: 1 } })
+  const { harness, root } = await mountPage(fetch, { status, models: MODELS_OK, tab: '概览', clock: { window, Event: FakeEvent } })
+  change(bankInput(root), '旧库')
+  harness.flush()
+  const respond = (op, data) => fetch.respond('op=' + op, { payload: { op, apiUrl: status.api.url, bankId: '旧库', data } })
+  await respond('operations', { items: [{ operation_id: 'old-task', task_type: 'old-task-type', status: 'failed' }], total: 1 })
+  await harness.settle()
+  assert.ok(pageText(root).includes('old-task-type'))
+  switchTab(harness, root, '安全')
+  assert.equal(bankInput(root).props.value, '旧库')
+  await respond('bankConfig', { config: {}, overrides: {}, revision: 'revision-1' })
+  await harness.settle()
+  const audit = () => inputs(root, 'checkbox').find(n => n.props['aria-label'] === '此记忆库审计（覆盖）')
+  assert.ok(audit())
+  change(bankInput(root), '')
+  harness.flush()
+  assert.equal(audit(), undefined)
+  switchTab(harness, root, '概览')
+  assert.ok(!pageText(root).includes('old-task-type'))
+  harness.unmount(root)
+})
+
+test('手动输入带空格的库名时保留分隔空格，查询与持久化使用去除首尾空白的 ID', async () => {
+  const store = new Map()
+  const fetch = createFetchMock()
+  const status = baseStatus({ management: { protocolVersion: 1 } })
+  const { harness, root } = await mountPage(fetch, { status, models: MODELS_OK, tab: '概览',
+    clock: { window: makeFakeWindow(store), Event: FakeEvent } })
+  for (const character of '测试库 #1 ') {
+    change(bankInput(root), bankInput(root).props.value + character)
+    harness.flush()
+  }
+  assert.equal(bankInput(root).props.value, '测试库 #1 ')
+  assert.equal(store.get('dsh-hindsight-gui.bankId'), '测试库 #1')
+  const last = fetch.calls.filter(c => c.url.includes('op=operations')).at(-1)
+  assert.equal(new URL(last.url, 'http://localhost').searchParams.get('bankId'), '测试库 #1')
+  bankInput(root).props.onBlur()
+  harness.flush()
+  assert.equal(bankInput(root).props.value, '测试库 #1')
+  harness.unmount(root)
+})
+
+test('切换记忆库清除所选 ZIP，之前未完成的文件读取不能重新启用导入', async () => {
+  const fetch = createFetchMock()
+  const status = baseStatus({ management: { protocolVersion: 1 } })
+  const { harness, root } = await mountPage(fetch, { status, models: MODELS_OK, tab: '高级' })
+  await fetch.respond('op=diagnostics', { payload: { op: 'diagnostics', apiUrl: status.api.url,
+    data: { operations: { transferImport: { enabled: true } } } } })
+  const select = id => { change(bankInput(root), id); harness.flush() }
+  const pick = file => inputs(root, 'file')[0].props.onChange({ target: { files: [file] } })
+  const submit = () => buttonByText(root, '上传并导入')
+  select('库一')
+  const zip = new File([Uint8Array.of(80, 75, 5, 6)], 'selected.zip')
+  await pick(zip)
+  await harness.settle()
+  assert.equal(submit().props.disabled, false)
+  select('库二')
+  assert.equal(submit().props.disabled, true)
+  assert.ok(!pageText(root).includes(zip.name))
+  const head = Promise.withResolvers()
+  const pending = pick({ name: 'late.zip', size: zip.size, slice: () => ({ arrayBuffer: () => head.promise }),
+    arrayBuffer: () => zip.arrayBuffer() })
+  select('库三')
+  head.resolve(await zip.arrayBuffer())
+  await pending
+  await harness.settle()
+  assert.equal(submit().props.disabled, true)
+  assert.ok(!pageText(root).includes('late.zip'))
+  assert.equal(fetch.calls.filter(c => c.method === 'POST').length, 0)
+  harness.unmount(root)
+})
+
+test('诊断超时时仍可显式重新绑定失效的 API 引用', async () => {
+  const fetch = createFetchMock()
+  const status = baseStatus({ management: { protocolVersion: 1 } })
+  const { harness, root } = await mountPage(fetch, { status, models: MODELS_OK })
+  const apiUrl = status.api.url
+  await fetch.respond('op=diagnostics', { status: 504, payload: { error: 'timeout' } })
+  await fetch.respond('op=settings', { payload: { op: 'settings', apiUrl, data: {
+    fields: {}, apiAuth: { mode: 'reference', reference: 'TEST_REF', boundBase: 'https://previous.invalid', error: 'binding changed' },
+  } } })
+  await harness.settle()
+  assert.ok(pageText(root).includes('binding changed'))
+  assert.equal(buttonByText(root, '保存设置').props.disabled, true)
+  const label = hostNodes(root).find(n => n.tag === 'label' && textOfNode(n).includes('将凭据引用重新绑定到'))
+  check(label.children.find(n => n.tag === 'input'), true)
+  harness.flush()
+  assert.equal(buttonByText(root, '保存设置').props.disabled, false)
+  click(buttonByText(root, '保存设置'))
+  harness.flush()
+  const dialog = hostNodes(root).find(n => n.tag === 'dialog')
+  assert.ok(textOfNode(dialog).includes(apiUrl))
+  assert.equal(fetch.calls.filter(c => c.method === 'POST').length, 0)
+  harness.unmount(root)
+})
+
 test('没有 window 时记忆库输入仍可用', async () => {
   const { harness, root } = await mountPage(createFetchMock(), { status: baseStatus({ management: { protocolVersion: 1 } }), models: MODELS_OK, tab: '概览' })
   assert.ok(bankInput(root), '无 window 也要渲染输入框')

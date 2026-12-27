@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.13] - 2026-12-27
+
+### Fixed
+
+- Keep the DSH minimum at `>=0.2.2-rc.3` and enforce the absence of an upper bound in release checks. Test later prereleases and stable versions with the DSH evaluator, and exercise static and provider-based React and slot loading.
+- Use the same API authentication and target checks for health, bank listing, redaction and managed startup. Allow explicit rebinding after an API address change and local settings repair when diagnostics are unavailable.
+- Handle Unicode bank IDs and internal spaces consistently. Skip duplicate and invalid bank rows, synchronize the selected bank when browser storage is blocked, and clear stale operations, settings and ZIP file selections after a bank change.
+
+## [1.4.1–1.4.12]
+
 ### Added
 
 - Localize the settings and management panels in Chinese and English. Follow the DSH language by default and keep explicit panel preferences. Open confirmations, progress, validation and timestamps switch with the UI; unsaved edits, raw diagnostics and user-entered values are preserved. Add `README.en.md` with a language link in both files.

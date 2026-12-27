@@ -51,6 +51,36 @@ await test('缺确认票据拒绝写入，prepare+CAS保存保留未知键', asy
   assert.equal((await f.request('manage', { ...action, confirmationToken: ticket.body.data.confirmationToken })).code, 403)
   f.ctx.dispose()
 })
+await test('API 地址变化后可离线确认重新绑定，之后只向新地址发起状态请求', async () => {
+  const oldBase = 'http://127.0.0.1:8765'
+  const reference = 'FIXTURE_REF'
+  const calls = []
+  const f = await fixture({
+    gui: { apiAuth: { mode: 'reference', reference, boundBase: oldBase } },
+    credentials: { resolve: async () => ({ value: 'synthetic-test-value' }) },
+    fetch: async (url, init) => {
+      calls.push({ url, auth: init.headers?.authorization })
+      return { ok: true, status: 200, json: async () => url.endsWith('/banks') ? { banks: [] } : { status: 'ok' } }
+    },
+  })
+  assert.equal((await f.request('manage?op=settings&apiUrl=' + encodeURIComponent(oldBase))).code, 409)
+  const { body: { data } } = await f.request('manage?op=settings&apiUrl=' + encodeURIComponent(apiUrl))
+  assert.ok(data.apiAuth.error)
+  const action = input('saveSettings', { scope: 'dsh', configRevision: data.configRevision,
+    guiRevision: data.guiRevision, apiAuth: { mode: 'reference', reference } }, null)
+  const ticket = await prepare(f, action)
+  assert.equal(ticket.code, 200)
+  const saved = await f.request('manage', { ...action, confirmationToken: ticket.body.data.confirmationToken })
+  assert.equal(saved.code, 200)
+  assert.equal(saved.body.data.apiAuth.boundBase, apiUrl)
+  assert.equal(saved.body.data.apiAuth.error, null)
+  assert.equal(calls.length, 0)
+  const status = await f.request('status')
+  assert.equal(status.body.api.up, true)
+  assert.deepEqual(calls.filter(c => c.auth).map(c => c.url), [apiUrl + '/health', apiUrl + '/v1/default/banks'])
+  assert.ok(!calls.some(c => c.url.startsWith(oldBase)))
+  f.ctx.dispose()
+})
 await test('同源/loopback栅栏阻止prepare及副作用', async () => {
   const { f, calls } = await setup()
   const action = input('operationRetry', { operationId: 'op-test' })

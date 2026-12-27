@@ -176,7 +176,6 @@ export async function fixture(options = {}) {
   source = 'const process = globalThis.__hostFixture.process;\n'+source+
     '\nexport { resolveServerEntry, redact, hash, stableJson, readJsonFile, atomicMerge, normalizeServerModels, normalizeProviderOverrides, normalizeServerEmbeddings, publicServerEmbeddings, normalizeServerEnv, sanitizePatch, apiTarget, buildServerEnv, createServerState, collect, runServerAction, startServer, restartServer, preflightServer, ownershipView, execCapture, ownsProcess, mergeMemoryDefense, fetchLlmModels, validLocalRequest, localRejectionReason };\n// fixture '+(++moduleId)
   const m = await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
-  const state = m.createServerState()
   const ctx = {
     get: key => key === 'credentials' ? (options.credentials ?? { resolve: async () => undefined }) : key === 'llm' ? options.llm : undefined,
     logger: { warn() {} },
@@ -184,6 +183,7 @@ export async function fixture(options = {}) {
     inject: (_names, callback) => callback(ctx),
     effect: callback => { const dispose = callback(); ctx.dispose = () => { disposed = true; dispose() } },
   }
+  const state = m.createServerState(ctx)
   m.apply(ctx)
   const request = async (suffix, body, overrides = {}, address = '127.0.0.1', ...admission) => {
     const req = new EventEmitter()
@@ -473,7 +473,11 @@ await test('port changes stop only the recorded original service', async () => {
   const f=await fixture()
   await f.m.startServer(gui,config,f.state,f.ctx)
   const oldPid=f.state.managedPid
-  await f.m.restartServer(gui,{apiUrl:'http://127.0.0.1:8889'},f.state,f.ctx)
+  const changed = {apiUrl:'http://127.0.0.1:8889'}
+  await assert.rejects(f.m.restartServer(gui,changed,f.state,f.ctx), e => e.status === 409)
+  assert.equal(f.listeners.get(8888),oldPid,'a stale plan must not stop the original service')
+  f.files.set(f.configPath, JSON.stringify(changed))
+  await f.m.restartServer(gui,changed,f.state,f.ctx)
   assert.deepEqual(f.commands.find(c=>c.command==='taskkill').args,['/PID',String(oldPid)])
   assert.equal(f.listeners.has(8888),false)
   assert.equal(f.listeners.get(8889),f.state.managedPid)
@@ -738,6 +742,92 @@ await test('external write conflicts and dispose prevent late config rename', as
   const latest=await f.m.readJsonFile(f.guiPath)
   await assert.rejects(f.m.atomicMerge(f.guiPath,{autoStart:true},latest,f.state),/卸载/)
   assert.equal(JSON.parse(f.files.get(f.guiPath)).autoStart,undefined)
+})
+await test('authenticated status and Unicode bank defense share API binding without forwarding credentials to the console', async () => {
+  const apiUrl = 'https://api.example.invalid/memory'
+  const calls = []
+  let policy = null
+  const bank = '测试库 #1'
+  const f = await fixture({ config: { apiUrl, apiToken: SECRET }, fetch: async (url, init) => {
+    calls.push({ url, auth: init.headers?.authorization })
+    if (init.method === 'PATCH') policy = JSON.parse(init.body).updates.memory_defense
+    const data = url.endsWith('/health') ? { status: 'healthy' }
+      : url.endsWith('/banks') ? { banks: [{ bank_id: bank }] } : { config: { memory_defense: policy } }
+    return { ok: true, status: 200, json: async () => data }
+  } })
+  const status = await f.request('status')
+  assert.equal(status.body.api.up, true)
+  assert.equal(status.body.banks[0].id, bank)
+  assert.ok(!JSON.stringify(status.body).includes(SECRET))
+  const read = await f.request('bankdefense?bank=' + encodeURIComponent(bank))
+  assert.equal(read.code, 200)
+  const write = await f.request('bankdefense', { apiUrl, bankId: bank, enabled: true })
+  assert.equal(write.code, 200)
+  assert.equal(write.body.memoryDefense.enabled, true)
+  assert.equal(calls.filter(c => c.url === apiUrl + '/v1/default/banks/' + encodeURIComponent(bank) + '/config').length, 4)
+  for (const call of calls) assert.equal(call.auth, call.url.startsWith(apiUrl + '/') ? 'Bearer ' + SECRET : undefined)
+  assert.equal(calls.length, 7, 'simple calls need no version/OpenAPI probes')
+  for (const id of ['.', '..', 'a/b', 'a\\b', '库'.repeat(65), 'bad\u0000id']) {
+    assert.equal((await f.request('bankdefense', { apiUrl, bankId: id, enabled: true })).code, 400)
+  }
+  assert.equal(calls.length, 7)
+})
+await test('bank list keeps unique usable IDs without redirecting padded names to another bank', async () => {
+  const banks = ['测试库 #1', '测试库 #1', ' padded ', 'constructor', 'bad\ud800id', '..', 'x/y', '', null]
+  const f = await fixture({ fetch: async url => ({
+    ok: true, status: 200, json: async () => url.endsWith('/banks')
+      ? { banks: banks.map(bank_id => ({ bank_id })) } : { status: 'healthy' },
+  }) })
+  const status = await f.request('status')
+  assert.deepEqual(status.body.banks.map(b => b.id), ['测试库 #1', 'constructor'])
+  banks.splice(0, banks.length, '\ud800')
+  assert.ok((await f.request('status')).body.banksError)
+})
+await test('failed bank reads and writes release upstream bodies without parsing them', async () => {
+  for (const failureMethod of ['GET', 'PATCH']) {
+    let cancelled = 0
+    let parsed = 0
+    const f = await fixture({ fetch: async (url, init) => {
+      if ((init.method ?? 'GET') !== failureMethod) return { ok: true, status: 200, json: async () => ({ config: {} }) }
+      return { ok: false, status: 422, body: { cancel: async () => { cancelled++ } }, json: async () => { parsed++ } }
+    } })
+    const response = await f.request('bankdefense', { ...config, bankId: 'example', enabled: true })
+    assert.equal(response.code, 422)
+    assert.equal(cancelled, 1)
+    assert.equal(parsed, 0)
+  }
+})
+await test('authenticated managed start checks health and a broken reference prevents restart before stopping', async () => {
+  const apiAuth = { mode: 'reference', reference: 'TEST_REF', boundBase: config.apiUrl }
+  let allowed = true
+  const f = await fixture({ gui: { ...gui, apiAuth },
+    credentials: { resolve: async () => allowed ? { value: SECRET } : undefined },
+    fetch: async (url, init) => {
+      if (url.endsWith('/health')) assert.equal(init.headers.authorization, 'Bearer ' + SECRET)
+      return { ok: true, status: 200, json: async () => ({ status: 'healthy' }) }
+    } })
+  await f.m.startServer(gui, config, f.state, f.ctx)
+  allowed = false
+  await assert.rejects(f.m.restartServer(gui, config, f.state, f.ctx), e => e.status === 412)
+  assert.equal(f.launches.length, 1)
+  assert.ok(!f.commands.some(c => c.command === 'taskkill'))
+  const status = await f.request('status')
+  assert.equal(status.body.api.state, 'unknown')
+  assert.equal(status.body.server.canRestart, false)
+})
+await test('bank policy refuses a changed authentication identity and flags an unconfirmed write', async () => {
+  for (const afterPatch of [false, true]) {
+    let writes = 0
+    const f = await fixture({ config: { ...config, apiToken: SECRET }, fetch: async (url, init) => {
+      if (init.method === 'PATCH') writes++
+      if (!afterPatch || writes) f.files.set(f.guiPath, JSON.stringify({ apiAuth: { mode: 'none' } }))
+      return { ok: true, status: 200, json: async () => ({ config: { memory_defense: null } }) }
+    } })
+    const response = await f.request('bankdefense', { ...config, bankId: 'example', enabled: true })
+    assert.equal(response.code, afterPatch ? 502 : 409)
+    assert.equal(writes, Number(afterPatch))
+    assert.ok(!JSON.stringify(response.body).includes(SECRET))
+  }
 })
 await test('bank policy edits preserve custom/block rules and verify persisted result', async () => {
   const f=await fixture()

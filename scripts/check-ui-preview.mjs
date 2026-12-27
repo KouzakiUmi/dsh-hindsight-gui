@@ -71,7 +71,7 @@ try {
   })
   const evaluate = async expression => {
     const result = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
-    if (result.exceptionDetails) throw new Error(result.exceptionDetails.text)
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
     return result.result.value
   }
   await call('Runtime.enable'); await call('Page.enable')
@@ -81,6 +81,12 @@ try {
     await sleep(100)
   }
   assert.equal(await evaluate('document.querySelectorAll("[role=tab]").length'), 5)
+  // The later interactions use Chinese accessible names, even on an English OS.
+  await evaluate(`(() => {
+    const language = document.querySelector('.dsh-hsp-lang')
+    language.value = 'zh'
+    language.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
   await sleep(150)
   const select = async id => {
     await evaluate(`document.querySelector('#dsh-hsp-tab-${id}').click()`)
@@ -173,8 +179,11 @@ try {
   await clickText(advanced,'提交克隆'); await confirm(bankId)
   await setValue('input[aria-label="导入目标库 ID"]','synthetic-restore')
   await evaluate(`(() => { const dt=new DataTransfer();dt.items.add(new File([new Uint8Array([80,75,5,6,0,0,0,0])],'synthetic.zip',{type:'application/zip'}));const el=document.querySelector('input[aria-label="选择 ZIP 归档"]');el.files=dt.files;el.dispatchEvent(new Event('change',{bubbles:true})); })()`)
-  await sleep(150)
+  await waitFor(`[...document.querySelectorAll('button')].some(b=>b.textContent.includes('上传并导入') && !b.disabled)`)
   await clickText(advanced,'上传并导入'); await confirm(bankId)
+  await setValue(advanced+' input[aria-label="记忆库 ID"]','another-bank')
+  assert.equal(await evaluate(`document.querySelector('input[aria-label="选择 ZIP 归档"]').files.length`),0,'Changing bank clears the native ZIP selection')
+  assert.equal(await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.includes('上传并导入')).disabled`),true,'A new bank needs a new file selection')
   await waitFor('[...document.querySelectorAll(".dsh-hsm-section[aria-label=\\"高级迁移与别名\\"] button")].some(b=>b.textContent.includes("下载归档"))')
   await clickText(advanced,'下载归档'); await confirm(bankId)
   assert.ok(await evaluate('window.__previewCalls.some(c=>c.method==="BLOCKED_NAVIGATION" && c.path.startsWith("blob:"))'),'Synthetic download reached Blob bridge without writing a real file')

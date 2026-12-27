@@ -271,7 +271,9 @@ This plugin **does not deploy a Hindsight server** — see "You need to deploy H
 
 ## 开发 / Development
 
-- **宿主要求 / Host requirements**：由宿主版本判定 `engines.dsh >=0.2.2-rc.3`，无上限，包含后续预发布版；安装门槛与运行验收分开记录。插件保留 Node.js ≥ 24.9.0 门槛，宿主须满足其自身 Node.js 版本要求。
+- **宿主要求 / Host requirements** 见 [engines.dsh](../package.json)。只设最低版本 `>=0.2.2-rc.3`，无上限。DSH 的版本判定包含后续预发布版。插件要求 Node.js ≥ 24.9.0，宿主可能要求更高版本。例如 DSH `0.4.0-rc.1` 要求 `^24.22.3 || >=26.13.1`。
+- **验证范围** 使用 DSH 的加载器、共享 React 和槽位注册表验证了 `0.2.2-rc.3`、`0.3.0-rc.5`、`0.4.0-alpha.3`、`0.4.0-rc.1` 等宿主。另在 `0.4.0-rc.1` 的隔离 Web Profile 中配合模拟 API 验证配置保存与中文记忆库脱敏。后续版本仍需按实际部署验收。
+- **早期预发布版** 本次测试中，`0.2.3-alpha.1` 的 `dsh-app-boot` 在加载插件前就因 `cordis-plugin-loader@1.1.0` 缺少 `EntryValidationError` 而失败。在独立测试环境中对齐 Cordis `4.2.0-alpha.1` 与 loader、group、include `1.2.0-alpha.1` 后加载通过。遇到同一错误时建议升级 DSH。
 - **运行依赖 / Runtime dependencies**：Web 客户端由 DSH 提供 React、Slot Renderer、Layout 和 Sidebar；Host 通过 `webServer` 挂载路由，模型目录和凭据服务是可选能力。`esbuild` 只用于开发和构建。Hindsight API 是独立服务；`@vectorize-io/hindsight-coding-agents` 提供记忆工具，不随 GUI 安装。
 
 ```bash
@@ -280,8 +282,8 @@ pnpm build:client              # esbuild → lib/client.cjs → lib/client.js
 node scripts/check-manifest.mjs  # 校验 manifest、命名一致性与语法
 node scripts/test-host.mjs       # 离线 host 回归测试
 node scripts/test-client.mjs     # 离线 client 回归测试
-# 可选：在目标 0.2.3 宿主环境中，不改 profile，验证真实加载器与共享 React
-node scripts/test-dsh-runtime.mjs  # 需要 DSH_INSTALL_DIR 指向宿主 CLI 包
+# 可选，在目标宿主环境中验证加载器与共享 React，不修改 Profile
+DSH_INSTALL_DIR=/path/to/node_modules/@deepseek-ai/dsh npm run test:dsh
 ```
 
 浏览器半侧打包为 `window.__ModuleLoader__.load({ id, factory })`；`react` 与 `react/jsx-runtime` 由宿主的共享模块表提供，不随插件安装另一份 React。`main` 的 key 与 `sidebar.panellist` 的 id 保持一致；两个面板的样式随各自视图卸载。仓库里的历史截图和 React 18 隔离预览不能代替新版 DSH / React 19 的真机验收。
